@@ -1,0 +1,6 @@
+{
+  "name": "ระบบสำรวจหน้างานติดตั้งกรอบรูปโรงเรียน",
+  "description": "ระบบสำรวจพื้นที่และประเมินความเสี่ยงเพื่อคำนวณตำแหน่งติดตั้งกรอบรูปขนาด 110x60 ซม. สำหรับคุณครูและทีมงานติดตั้ง",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
