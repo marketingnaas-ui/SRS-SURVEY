@@ -4,12 +4,264 @@
  */
 
 import React, { useState } from 'react';
-import { Database, Copy, Check, ExternalLink, HelpCircle, Save, Sparkles } from 'lucide-react';
+import { Check, Copy, Database, HelpCircle, Save, Sparkles } from 'lucide-react';
 
 interface GoogleAppsScriptSetupProps {
   appscriptUrl: string;
   onSaveUrl: (url: string) => void;
 }
+
+const googleAppsScriptCode = String.raw`var SHEET_ID = '';
+var SHEET_NAME = 'Survey Database';
+var ROOT_FOLDER_NAME = 'School Frame Survey Uploads';
+
+var HEADERS = [
+  'Submission ID',
+  'Submitted At',
+  'School Name',
+  'Coordinator',
+  'Phone',
+  'Width cm',
+  'Height cm',
+  'Wall Material',
+  'Other Wall Material',
+  'Stage Side',
+  'Floor / Building',
+  'Entry Regulations',
+  'Frame Offset cm',
+  'Frame PosX',
+  'Frame PosY',
+  'Frame Width',
+  'Frame Height',
+  'Risk Flag',
+  'Risk Reasons',
+  'Obstacle Summary',
+  'Obstacle Positions',
+  'Other Obstacle Detail',
+  'Google Drive Folder'
+];
+
+var OBSTACLE_LABELS = {
+  hasOldFrame: 'กรอบรูปเดิม/พระบรมฉายาลักษณ์',
+  hasText: 'ตัวอักษรไม้/อะคริลิก',
+  hasGateDecor: 'ซุ้มประตูตกแต่ง',
+  hasSpeaker: 'ตู้ลำโพง/เครื่องเสียง',
+  hasOther: 'อื่นๆ',
+  isEmpty: 'พื้นที่โล่ง'
+};
+
+function doGet() {
+  setupDatabase();
+  return HtmlService.createTemplateFromFile('Index')
+    .evaluate()
+    .setTitle('ระบบหลังบ้านสำรวจหน้างาน')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function doPost(e) {
+  try {
+    if (!e || !e.postData || !e.postData.contents) {
+      return json_({ status: 'error', message: 'No data payload received.' });
+    }
+
+    var data = JSON.parse(e.postData.contents);
+    var result = saveSubmission_(data);
+    return json_({
+      status: 'success',
+      message: 'Saved to Google Sheet and Drive.',
+      folderUrl: result.folderUrl,
+      spreadsheetUrl: result.spreadsheetUrl
+    });
+  } catch (err) {
+    return json_({
+      status: 'error',
+      message: err && err.message ? err.message : String(err)
+    });
+  }
+}
+
+function setupDatabase() {
+  var sheet = getSheet_();
+  ensureHeaders_(sheet);
+  return {
+    status: 'success',
+    spreadsheetUrl: sheet.getParent().getUrl(),
+    sheetName: sheet.getName()
+  };
+}
+
+function listSubmissions() {
+  var sheet = getSheet_();
+  ensureHeaders_(sheet);
+  var values = sheet.getDataRange().getValues();
+  if (values.length <= 1) return [];
+
+  var headers = values[0];
+  return values.slice(1).reverse().map(function(row) {
+    var item = {};
+    headers.forEach(function(header, index) {
+      item[header] = row[index] instanceof Date
+        ? Utilities.formatDate(row[index], 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss')
+        : row[index];
+    });
+    return item;
+  });
+}
+
+function saveSubmission_(data) {
+  var sheet = getSheet_();
+  ensureHeaders_(sheet);
+
+  var schoolName = data.schoolName === 'อื่น ๆ' ? data.customSchoolName : data.schoolName;
+  schoolName = sanitizeName_(schoolName || 'Unknown School');
+
+  var parentFolder;
+  try {
+    parentFolder = DriveApp.getFolderById("16dBs7GSmcgNw9fve96T1rGvRD8vwiQah");
+  } catch (err) {
+    parentFolder = getOrCreateFolder_(DriveApp, ROOT_FOLDER_NAME);
+  }
+  var schoolFolder = getOrCreateFolder_(parentFolder, schoolName);
+
+  saveDataUrlFile_(schoolFolder, data.imageWide, '1_wide.jpg');
+  saveDataUrlFile_(schoolFolder, data.imageLeft, '2_left_column.jpg');
+  saveDataUrlFile_(schoolFolder, data.imageRight, '3_right_column.jpg');
+  saveDataUrlFile_(schoolFolder, data.imageInstallation, '4_installation.jpg');
+  saveDataUrlFile_(schoolFolder, data.imageReport, '5_installation_plan.svg');
+  saveDataUrlFile_(schoolFolder, data.imageReportPdf, '6_installation_report.pdf');
+
+  var timestamp = new Date(data.submittedAt || Date.now());
+  var formattedTime = Utilities.formatDate(timestamp, 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
+  var folderUrl = schoolFolder.getUrl();
+
+  sheet.appendRow([
+    data.id || '',
+    formattedTime,
+    schoolName,
+    data.coordinatorName || '',
+    "'" + (data.coordinatorPhone || ''),
+    Number(data.columnWidth || 0),
+    Number(data.columnHeight || 0),
+    data.wallMaterial || '',
+    data.otherWallMaterial || '',
+    data.installationPosition === 'left' ? 'ซ้ายของเวที' : 'ขวาของเวที',
+    data.installationFloor || '',
+    data.entryRegulations || '',
+    Number(data.frameOffsetY || 0),
+    Number(data.framePosX || 0),
+    Number(data.framePosY || 0),
+    Number(data.frameWidth || 0),
+    Number(data.frameHeight || 0),
+    data.flag ? String(data.flag).toUpperCase() : 'GREEN',
+    Array.isArray(data.flagReason) ? data.flagReason.join('\n') : (data.flagReason || ''),
+    buildObstacleSummary_(data.obstacles || {}),
+    buildObstaclePositions_(data.obstacles || {}, data.obstaclePositions || {}),
+    data.otherObstacleDetail || '',
+    folderUrl
+  ]);
+
+  SpreadsheetApp.flush();
+
+  return {
+    folderUrl: folderUrl,
+    spreadsheetUrl: sheet.getParent().getUrl()
+  };
+}
+
+function getSpreadsheet_() {
+  if (SHEET_ID && SHEET_ID.trim()) {
+    return SpreadsheetApp.openById(SHEET_ID.trim());
+  }
+
+  var storedId = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+  if (storedId) {
+    return SpreadsheetApp.openById(storedId);
+  }
+
+  var active = SpreadsheetApp.getActiveSpreadsheet();
+  if (active) {
+    PropertiesService.getScriptProperties().setProperty('SPREADSHEET_ID', active.getId());
+    return active;
+  }
+
+  var created = SpreadsheetApp.create('School Frame Survey Database');
+  PropertiesService.getScriptProperties().setProperty('SPREADSHEET_ID', created.getId());
+  return created;
+}
+
+function getSheet_() {
+  var ss = getSpreadsheet_();
+  var sheet = ss.getSheetByName(SHEET_NAME) || ss.getSheets()[0] || ss.insertSheet(SHEET_NAME);
+  if (sheet.getName() !== SHEET_NAME && sheet.getLastRow() === 0) {
+    sheet.setName(SHEET_NAME);
+  }
+  return sheet;
+}
+
+function ensureHeaders_(sheet) {
+  sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]);
+  sheet.getRange(1, 1, 1, HEADERS.length)
+    .setFontWeight('bold')
+    .setBackground('#e0e7ff')
+    .setHorizontalAlignment('center')
+    .setVerticalAlignment('middle');
+  sheet.setFrozenRows(1);
+  sheet.autoResizeColumns(1, HEADERS.length);
+}
+
+function buildObstacleSummary_(obstacles) {
+  if (obstacles.isEmpty) return OBSTACLE_LABELS.isEmpty;
+  return Object.keys(OBSTACLE_LABELS)
+    .filter(function(key) { return key !== 'isEmpty' && obstacles[key]; })
+    .map(function(key) { return OBSTACLE_LABELS[key]; })
+    .join(', ');
+}
+
+function buildObstaclePositions_(obstacles, positions) {
+  return Object.keys(OBSTACLE_LABELS)
+    .filter(function(key) { return key !== 'isEmpty' && obstacles[key]; })
+    .map(function(key) {
+      return OBSTACLE_LABELS[key] + ': ' + formatPosition_(positions[key]);
+    })
+    .join('\n');
+}
+
+function formatPosition_(value) {
+  if (!value) return '-';
+  var parts = String(value).split(',');
+  if (parts.length < 2) return String(value);
+  return 'แนวตั้ง: ' + parts[0] + ', แนวนอน: ' + parts[1];
+}
+
+function getOrCreateFolder_(container, folderName) {
+  var folders = container.getFoldersByName(folderName);
+  return folders.hasNext() ? folders.next() : container.createFolder(folderName);
+}
+
+function sanitizeName_(name) {
+  return String(name).replace(/[\\/:*?"<>|#%{}~&]/g, '-').trim() || 'Unknown School';
+}
+
+function saveDataUrlFile_(folder, dataUrl, fileName) {
+  if (!dataUrl || String(dataUrl).indexOf('data:') !== 0) return null;
+
+  var match = String(dataUrl).match(/^data:([^;]+);base64,(.+)$/);
+  if (!match) return null;
+
+  var existingFiles = folder.getFilesByName(fileName);
+  while (existingFiles.hasNext()) {
+    existingFiles.next().setTrashed(true);
+  }
+
+  var blob = Utilities.newBlob(Utilities.base64Decode(match[2]), match[1], fileName);
+  return folder.createFile(blob);
+}
+
+function json_(payload) {
+  return ContentService
+    .createTextOutput(JSON.stringify(payload))
+    .setMimeType(ContentService.MimeType.JSON);
+}`;
 
 export const GoogleAppsScriptSetup: React.FC<GoogleAppsScriptSetupProps> = ({
   appscriptUrl,
@@ -18,193 +270,6 @@ export const GoogleAppsScriptSetup: React.FC<GoogleAppsScriptSetupProps> = ({
   const [urlInput, setUrlInput] = useState(appscriptUrl);
   const [isCopied, setIsCopied] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
-
-  const googleAppsScriptCode = `/**
- * Google Apps Script สำหรับรับข้อมูลระบบสำรวจหน้างานเกียรติยศโรงเรียน
- * บันทึกลง Google Sheet และบันทึกรูปภาพแยกโฟลเดอร์ตามชื่อโรงเรียนใน Google Drive อัตโนมัติ
- * 
- * วิธีการติดตั้ง:
- * 1. เปิด Google Sheets ใหม่ -> ไปที่เมนู "ส่วนขยาย" (Extensions) -> "Apps Script"
- * 2. คัดลอกโค้ดนี้ทั้งหมดไปวางแทนที่โค้ดเก่าในโปรแกรมแก้ไข
- * 3. กดบันทึก (ปุ่มไอคอนแผ่นดิสก์)
- * 4. กดปุ่ม "การทำให้ใช้งานได้" (Deploy) ด้านบนขวา -> เลือก "การทำให้ใช้งานได้ใหม่" (New deployment)
- * 5. เลือกประเภทเป็น "เว็บแอป" (Web app)
- *    - คำอธิบาย: ระบบสำรวจเสาโรงเรียน
- *    - ผู้ที่มีสิทธิ์เข้าถึง (Who has access): เลือก "ทุกคน" (Anyone)
- * 6. กด "การทำให้ใช้งานได้" (Deploy) -> กดยอมรับสิทธิ์การเข้าถึงบัญชี (Authorize Access)
- * 7. คัดลอก "URL ของเว็บแอป" (Web App URL) มาวางในกล่องตั้งค่าหน้าระบบนี้
- */
-
-function doPost(e) {
-  try {
-    // กำหนดประเภท CORS ให้รองรับการเรียกจากเว็บบราวเซอร์ภายนอก
-    var output = ContentService.createTextOutput();
-    output.setMimeType(ContentService.MimeType.JSON);
-    
-    if (!e || !e.postData || !e.postData.contents) {
-      return output.setContent(JSON.stringify({ status: "error", message: "No data payload received" }));
-    }
-    
-    var data = JSON.parse(e.postData.contents);
-    
-    // 1. เปิด Google Sheet ที่ใช้บันทึก (เลือกแผ่นงานแรก)
-    var ss = SpreadsheetApp.getActiveSpreadsheet();
-    if (!ss) {
-      return output.setContent(JSON.stringify({ status: "error", message: "Spreadsheet not found. Please ensure this script is created from Extensions > Apps Script inside your Google Sheet." }));
-    }
-    
-    // เลือกแผ่นงานที่ชื่อ "SurveyData" หรือถ้าไม่มีให้ใช้แผ่นแรก
-    var sheetName = "รายการสำรวจหน้างาน";
-    var sheet = ss.getSheetByName(sheetName);
-    if (!sheet) {
-      sheet = ss.getSheets()[0];
-      sheet.setName(sheetName);
-    }
-    
-    // หากเพิ่งสร้างชีตใหม่และไม่มีหัวตาราง ให้สร้างหัวตารางก่อน
-    if (sheet.getLastRow() === 0) {
-      sheet.appendRow([
-        "รหัสบันทึก (Submission ID)",
-        "วันที่สำรวจ (Submitted At)",
-        "ชื่อโรงเรียน (School Name)",
-        "ผู้ประสานงาน (Coordinator)",
-        "เบอร์โทรศัพท์ (Phone)",
-        "กว้างเสา (Width cm)",
-        "สูงเสา (Height cm)",
-        "วัสดุผนัง (Wall Material)",
-        "วัสดุอื่น ๆ (Other Material)",
-        "ตำแหน่งเวที (Stage Side)",
-        "ชั้น/อาคาร (Floor/Building)",
-        "มาตรการเข้าพื้นที่ (Entry Regulations)",
-        "รายละเอียดสิ่งกีดขวาง (Obstacles)",
-        "ระยะขยับกรอบรูป (Frame Offset cm)",
-        "ระดับความปลอดภัย (Risk Flag)",
-        "รายละเอียดความเสี่ยง (Risk Reasons)",
-        "ลิงก์โฟลเดอร์รูปภาพ (Google Drive Folder)"
-      ]);
-      // ตกแต่งหัวตาราง
-      sheet.getRange(1, 1, 1, 17).setFontWeight("bold").setBackground("#f1f5f9").setHorizontalAlignment("center").setVerticalAlignment("middle");
-      sheet.setFrozenRows(1);
-    }
-    
-    // 2. ค้นหาหรือสร้างโฟลเดอร์หลักใน Google Drive
-    var parentFolderName = "ระบบสำรวจหน้างานเกียรติยศโรงเรียน";
-    var parentFolder;
-    var parentFolders = DriveApp.getFoldersByName(parentFolderName);
-    
-    if (parentFolders.hasNext()) {
-      parentFolder = parentFolders.next();
-    } else {
-      parentFolder = DriveApp.createFolder(parentFolderName);
-    }
-    
-    // 3. สร้างโฟลเดอร์ย่อยเฉพาะตาม "ชื่อโรงเรียน"
-    var schoolName = data.schoolName === "อื่น ๆ" ? data.customSchoolName : data.schoolName;
-    var schoolFolder;
-    var schoolFolders = parentFolder.getFoldersByName(schoolName);
-    
-    if (schoolFolders.hasNext()) {
-      schoolFolder = schoolFolders.next();
-    } else {
-      schoolFolder = parentFolder.createFolder(schoolName);
-    }
-    
-    // 4. ฟังก์ชันย่อยสำหรับบันทึกรูปภาพจาก Base64 ลง Drive
-    function saveBase64Image(base64Str, fileName) {
-      if (!base64Str || base64Str.indexOf("data:image") === -1) return null;
-      
-      try {
-        var commaIdx = base64Str.indexOf(",");
-        var mimeType = base64Str.substring(5, commaIdx).split(";")[0];
-        var rawBase64 = base64Str.substring(commaIdx + 1);
-        var decoded = Utilities.base64Decode(rawBase64);
-        var blob = Utilities.newBlob(decoded, mimeType, fileName);
-        
-        // ลบไฟล์เดิมที่มีชื่อเดียวกันออกก่อน
-        var existingFiles = schoolFolder.getFilesByName(fileName);
-        while (existingFiles.hasNext()) {
-          existingFiles.next().setTrashed(true);
-        }
-        
-        return schoolFolder.createFile(blob);
-      } catch (e) {
-        console.error("Error saving image " + fileName + ": " + e.toString());
-        return null;
-      }
-    }
-    
-    // บันทึกรูปภาพ
-    var fileWide = saveBase64Image(data.imageWide, "1_ภาพมุมกว้าง.jpg");
-    var fileLeft = saveBase64Image(data.imageLeft, "2_เสาฝั่งซ้าย.jpg");
-    var fileRight = saveBase64Image(data.imageRight, "3_เสาฝั่งขวา.jpg");
-    
-    // แปลนร่างเป็น SVG เพื่อความคมชัด
-    var fileReport = saveBase64Image(data.imageReport, "4_แปลนจำลองแบบติดตั้ง.svg");
-    
-    // 5. บันทึกข้อมูลลงชีตแถวใหม่
-    var timestamp = new Date(data.submittedAt || Date.now());
-    var formattedTime = Utilities.formatDate(timestamp, "GMT+7", "yyyy-MM-dd HH:mm:ss");
-    var reasonsText = Array.isArray(data.flagReason) ? data.flagReason.join("\n") : (data.flagReason || "");
-    
-    // รวมรายละเอียดสิ่งกีดขวางและตำแหน่ง
-    var obsDetails = [];
-    if (data.obstacles) {
-      var obs = data.obstacles;
-      var pos = data.obstaclePositions || {};
-      var formatPos = function(key) {
-        var raw = pos[key] || "กลาง,กลาง";
-        if (raw.indexOf(',') === -1) return raw;
-        var parts = raw.split(',');
-        return parts[0] + " (" + parts[1] + ")";
-      };
-      if (obs.hasOldFrame) obsDetails.push("กรอบรูปเดิม (" + formatPos("hasOldFrame") + ")");
-      if (obs.hasText) obsDetails.push("ตัวอักษรไม้ (" + formatPos("hasText") + ")");
-      if (obs.hasGateDecor) obsDetails.push("ซุ้มประตูขอบนูน (" + formatPos("hasGateDecor") + ")");
-      if (obs.hasSpeaker) obsDetails.push("ลำโพงบดบัง (" + formatPos("hasSpeaker") + ")");
-      if (obs.hasOther) obsDetails.push("อื่น ๆ: " + (data.otherObstacleDetail || "ไม่ได้ระบุ") + " (" + formatPos("hasOther") + ")");
-      if (obs.isEmpty) obsDetails.push("พื้นที่โล่ง");
-    }
-    var obstaclesText = obsDetails.join(", ");
-    
-    var folderUrl = schoolFolder.getUrl();
-    
-    // บันทึกข้อมูล
-    sheet.appendRow([
-      data.id || "",
-      formattedTime,
-      schoolName || "",
-      data.coordinatorName || "",
-      "'" + (data.coordinatorPhone || ""),
-      data.columnWidth || 0,
-      data.columnHeight || 0,
-      data.wallMaterial || "",
-      data.otherWallMaterial || "-",
-      data.installationPosition === "left" ? "ซ้ายของเวที" : "ขวาของเวที",
-      data.installationFloor || "ไม่ระบุ",
-      data.entryRegulations || "ไม่มีมาตรการพิเศษ",
-      obstaclesText,
-      data.frameOffsetY || 0,
-      data.flag ? data.flag.toUpperCase() : "GREEN",
-      reasonsText,
-      folderUrl
-    ]);
-    
-    // บังคับให้ Spreadsheet อัปเดตทันที
-    SpreadsheetApp.flush();
-    
-    return output.setContent(JSON.stringify({
-      status: "success",
-      message: "Data and images synchronized successfully!",
-      folderUrl: folderUrl
-    }));
-    
-  } catch (error) {
-    return output.setContent(JSON.stringify({
-      status: "error",
-      message: error.toString()
-    }));
-  }
-}`;
 
   const handleCopy = () => {
     navigator.clipboard.writeText(googleAppsScriptCode);
@@ -226,32 +291,30 @@ function doPost(e) {
         </div>
         <div>
           <h3 className="font-bold text-slate-900 text-base sm:text-lg">
-            เชื่อมต่อฐานข้อมูลหลัก Google Sheet & Google Drive
+            เชื่อมต่อฐานข้อมูล Google Sheet & Google Drive
           </h3>
           <p className="text-xs text-slate-500 mt-1">
-            บันทึกข้อมูลและอัปโหลดรูปภาพรายงานจริงลงบนคลาวด์แยกโฟลเดอร์รายโรงเรียนแบบอัตโนมัติ
+            ใช้โค้ดชุดใหม่นี้เพื่อสร้างฐานข้อมูล รับข้อมูลจากฟอร์ม และเปิดหน้าเว็บหลังบ้านบน Google Apps Script
           </p>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Connection Setup (5 Columns) */}
         <div className="lg:col-span-5 space-y-4">
           <div className="bg-emerald-50/50 rounded-xl p-4 border border-emerald-100 text-xs text-emerald-950 space-y-2 leading-relaxed">
             <span className="font-bold flex items-center gap-1.5 text-emerald-800">
-              <Sparkles className="w-4 h-4" /> 
-              ระบบรองรับ Google Apps Script API จริง!
+              <Sparkles className="w-4 h-4" />
+              Apps Script เวอร์ชันแก้ error แล้ว
             </span>
             <p>
-              เมื่อตั้งค่า URL สำเร็จ เมื่อมีคุณครูหรือเจ้าหน้าที่กด <strong>"ส่งข้อมูล"</strong> 
-              ระบบจะยิงข้อมูลรายละเอียดทั้งหมด พร้อมรูปภาพความละเอียดสูง 3 มุมกล้อง และ 1 แปลนร่าง 
-              ไปจัดเก็บลง <strong>Google Sheet</strong> และสร้างโฟลเดอร์ <strong>Google Drive</strong> แยกรายโรงเรียนให้เองทันทีแบบ Real-time
+              สร้างไฟล์ <strong>Code.gs</strong> และ <strong>Index.html</strong> ใน Apps Script แล้ว Deploy เป็น Web app
+              โดยตั้งค่า Execute as Me และ Anyone จากนั้นนำ URL ที่ลงท้ายด้วย <strong>/exec</strong> มาบันทึกที่นี่
             </p>
           </div>
 
           <div className="space-y-1.5">
             <label className="block text-xs font-bold text-slate-500 uppercase tracking-widest">
-              🔗 Google Apps Script Web App URL
+              Google Apps Script Web App URL
             </label>
             <div className="flex gap-2">
               <input
@@ -270,12 +333,12 @@ function doPost(e) {
               </button>
             </div>
             {appscriptUrl ? (
-              <p className="text-[10px] text-emerald-600 font-bold flex items-center gap-1">
-                <span>● ระบบเชื่อมต่อกับ Web App แล้วเมื่อส่งฟอร์มข้อมูลจะวิ่งเข้าชีตจริงทันที</span>
+              <p className="text-[10px] text-emerald-600 font-bold">
+                เชื่อมต่อ Web App แล้ว เมื่อส่งฟอร์มระบบจะยิงข้อมูลเข้า Apps Script
               </p>
             ) : (
               <p className="text-[10px] text-slate-400 italic">
-                * หากไม่มี URL ระบบจะทำการจำลอง (Simulate) บันทึกข้อมูลแบบ Local ให้โดยอัตโนมัติ
+                หากยังไม่ใส่ URL ระบบจะบันทึกเฉพาะข้อมูลในเครื่อง
               </p>
             )}
           </div>
@@ -283,51 +346,35 @@ function doPost(e) {
           <div className="bg-slate-50 rounded-xl p-4 border border-slate-200 text-xs space-y-2.5">
             <span className="font-bold text-slate-800 flex items-center gap-1.5">
               <HelpCircle className="w-4 h-4 text-indigo-500" />
-              ข้อดีของการแยกโฟลเดอร์ตามชื่อโรงเรียน:
+              วิธีติดตั้งสั้นๆ
             </span>
-            <ul className="list-decimal pl-4 space-y-1.5 text-slate-600 text-[11px]">
-              <li>
-                <strong>ค้นหาง่าย</strong>: รูปถ่ายติดตั้งทั้งหมดจะจัดเก็บในโฟลเดอร์ชื่อโรงเรียนนั้นๆ โดยไม่มีภาพขยะมาทับซ้อนกัน
-              </li>
-              <li>
-                <strong>แชร์งานสะดวก</strong>: ทีมสถาปนิกและช่างติดตั้งสามารถเข้ามาเปิดดูรูปถ่ายและแปลนร่างเพื่อขึ้นรูปจริงได้ทันทีผ่านลิงก์ Google Drive ในแถว Google Sheet
-              </li>
-              <li>
-                <strong>ประหยัดเนื้อที่เซิร์ฟเวอร์</strong>: ไม่กินเนื้อที่ของระบบเพราะรูปภาพถูกส่งไปเก็บไว้บนคลาวด์ส่วนตัวของบริษัทเรียบร้อยแล้ว
-              </li>
-            </ul>
+            <ol className="list-decimal pl-4 space-y-1.5 text-slate-600 text-[11px]">
+              <li>วางโค้ดฝั่งขวาในไฟล์ Code.gs</li>
+              <li>ใช้ไฟล์ google-apps-script/Index.html สำหรับหน้าเว็บหลังบ้าน</li>
+              <li>รัน setupDatabase หนึ่งครั้งเพื่ออนุญาตสิทธิ์และสร้างหัวตาราง</li>
+              <li>Deploy เป็น Web app แล้วใช้ URL /exec</li>
+            </ol>
           </div>
         </div>
 
-        {/* Code Block & Copy (7 Columns) */}
         <div className="lg:col-span-7 space-y-2 flex flex-col">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-extrabold text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
-              <span>💻 โค้ดสำหรับวางใน Apps Script (Code.gs)</span>
+            <span className="text-xs font-extrabold text-slate-500 uppercase tracking-widest">
+              Code.gs
             </span>
             <button
               onClick={handleCopy}
               className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-                isCopied 
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200' 
+                isCopied
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                   : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
               }`}
             >
-              {isCopied ? (
-                <>
-                  <Check className="w-3.5 h-3.5" />
-                  <span>คัดลอกเรียบร้อย!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>คัดลอกโค้ด</span>
-                </>
-              )}
+              {isCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{isCopied ? 'คัดลอกแล้ว' : 'คัดลอกโค้ด'}</span>
             </button>
           </div>
 
-          {/* Code Viewer */}
           <div className="flex-1 min-h-[300px] max-h-[360px] bg-slate-900 rounded-xl border border-slate-950 p-4 overflow-y-auto font-mono text-[10px] text-indigo-200 leading-relaxed shadow-inner">
             <pre className="whitespace-pre">{googleAppsScriptCode}</pre>
           </div>

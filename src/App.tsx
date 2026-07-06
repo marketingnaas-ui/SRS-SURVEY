@@ -18,6 +18,8 @@ import {
   Filter,
   Calendar,
   Sparkles,
+  Plus,
+  Minus,
   Camera,
   Info,
   Layers,
@@ -26,10 +28,11 @@ import {
   AlertCircle,
   Eye,
   X,
-  Plus,
   FileDown,
   MapPin,
   ShieldCheck,
+  FolderOpen,
+  ExternalLink,
 } from 'lucide-react';
 
 import { WallMaterial, Obstacles, SurveySubmission } from './types';
@@ -44,6 +47,56 @@ import { exportSurveyToPDF } from './utils/pdfExport';
 import { MOCK_SUBMISSIONS } from './mockData';
 import { SCHOOLS } from './data/schools';
 
+const normalizeSubmission = (submission: Partial<SurveySubmission>): SurveySubmission => ({
+  id: submission.id || `cached-${Date.now()}`,
+  schoolName: submission.schoolName || '',
+  customSchoolName: submission.customSchoolName,
+  coordinatorName: submission.coordinatorName || '',
+  coordinatorPhone: submission.coordinatorPhone || '',
+  googleDriveFolder: submission.googleDriveFolder || (submission as any)['Google Drive Folder'] || undefined,
+  columnWidth: Number(submission.columnWidth || 0),
+  columnHeight: Number(submission.columnHeight || 0),
+  wallMaterial: submission.wallMaterial || WallMaterial.CONCRETE,
+  otherWallMaterial: submission.otherWallMaterial,
+  obstacles: {
+    hasOldFrame: Boolean(submission.obstacles?.hasOldFrame),
+    hasText: Boolean(submission.obstacles?.hasText),
+    hasGateDecor: Boolean(submission.obstacles?.hasGateDecor),
+    hasSpeaker: Boolean(submission.obstacles?.hasSpeaker),
+    hasOther: Boolean(submission.obstacles?.hasOther),
+    isEmpty: submission.obstacles?.isEmpty ?? true,
+  },
+  obstaclePositions: submission.obstaclePositions,
+  otherObstacleDetail: submission.otherObstacleDetail,
+  imageWide: submission.imageWide || '',
+  imageWideList: submission.imageWideList || (submission.imageWide ? [submission.imageWide] : []),
+  imageLeft: submission.imageLeft || '',
+  imageRight: submission.imageRight || '',
+  imageReport: submission.imageReport || '',
+  imageInstallation: submission.imageInstallation || '',
+  framePosX: submission.framePosX !== undefined ? Number(submission.framePosX) : 50,
+  framePosY: submission.framePosY !== undefined ? Number(submission.framePosY) : 50,
+  frameWidth: submission.frameWidth !== undefined ? Number(submission.frameWidth) : 120,
+  frameHeight: submission.frameHeight !== undefined ? Number(submission.frameHeight) : 70,
+  flag: submission.flag || 'green',
+  flagReason: Array.isArray(submission.flagReason) ? submission.flagReason : [],
+  submittedAt: submission.submittedAt || new Date().toISOString(),
+  installationPosition: submission.installationPosition || 'left',
+  frameOffsetY: Number(submission.frameOffsetY || 0),
+  installationDate: submission.installationDate,
+  installationFloor: submission.installationFloor,
+  entryRegulations: submission.entryRegulations,
+});
+
+export const getDistanceLabelFromWidth = (w: number): string => {
+  if (w >= 180) return 'ระยะ 1 : ประมาณ 4 เมตร';
+  if (w >= 130) return 'ระยะ 2 : ประมาณ 6 เมตร';
+  if (w >= 90) return 'ระยะ 3 : ประมาณ 8 เมตร';
+  if (w >= 64) return 'ระยะ 4 : ประมาณ 12 เมตร';
+  if (w >= 50) return 'ระยะ 5 : ประมาณ 16 เมตร';
+  return 'ระยะ 6 : ประมาณ 20 เมตร';
+};
+
 export default function App() {
   // Navigation State: 'teacher' (form) or 'dashboard' (admin view)
   const [activeTab, setActiveTab] = useState<'teacher' | 'dashboard'>('teacher');
@@ -53,12 +106,15 @@ export default function App() {
     const saved = localStorage.getItem('school_surveys');
     if (saved) {
       try {
-        return JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.map((item) => normalizeSubmission(item));
+        }
       } catch (e) {
         console.error('Failed to parse saved surveys', e);
       }
     }
-    return MOCK_SUBMISSIONS;
+    return MOCK_SUBMISSIONS.map((item) => normalizeSubmission(item));
   });
 
   // New States for Installation Position, Frame Offset, and Google Integration
@@ -75,7 +131,23 @@ export default function App() {
   const [adminPassword, setAdminPassword] = useState<string>('');
 
   useEffect(() => {
-    localStorage.setItem('school_surveys', JSON.stringify(submissions));
+    try {
+      localStorage.setItem('school_surveys', JSON.stringify(submissions));
+    } catch (error) {
+      console.warn('Full survey cache exceeded browser storage. Saving lightweight metadata only.', error);
+      try {
+        const lightweightSubmissions = submissions.map((submission) => ({
+          ...submission,
+          imageWide: '',
+          imageLeft: '',
+          imageRight: '',
+          imageReport: '',
+        }));
+        localStorage.setItem('school_surveys', JSON.stringify(lightweightSubmissions));
+      } catch (fallbackError) {
+        console.warn('Unable to cache surveys locally. Data can still be sent to Google Apps Script.', fallbackError);
+      }
+    }
   }, [submissions]);
 
   const handleSaveAppscriptUrl = (url: string) => {
@@ -122,7 +194,9 @@ export default function App() {
 
   // Selected Submission ID in Dashboard
   const [selectedSubId, setSelectedSubId] = useState<string>(submissions[0]?.id || '');
-  const selectedSubmission = submissions.find((s) => s.id === selectedSubId) || submissions[0];
+  const selectedSubmission = selectedSubId 
+    ? submissions.find((s) => s.id === selectedSubId) 
+    : (submissions.length > 0 ? submissions[0] : null);
 
   // Form State
   const [schoolName, setSchoolName] = useState<string>('');
@@ -131,8 +205,8 @@ export default function App() {
   const [coordinatorPhone, setCoordinatorPhone] = useState<string>('');
   const [installationFloor, setInstallationFloor] = useState<string>('');
   const [entryRegulations, setEntryRegulations] = useState<string>('');
-  const [columnWidth, setColumnWidth] = useState<string>('');
-  const [columnHeight, setColumnHeight] = useState<string>('');
+  const [columnWidth, setColumnWidth] = useState<string>('110');
+  const [columnHeight, setColumnHeight] = useState<string>('60');
   const [wallMaterial, setWallMaterial] = useState<WallMaterial>(WallMaterial.CONCRETE);
   const [obstacles, setObstacles] = useState<Obstacles>({
     hasOldFrame: false,
@@ -147,8 +221,15 @@ export default function App() {
 
   // Uploaded optimized base64 strings
   const [imageWide, setImageWide] = useState<string>('');
+  const [additionalImages, setAdditionalImages] = useState<string[]>([]);
   const [imageLeft, setImageLeft] = useState<string>('');
   const [imageRight, setImageRight] = useState<string>('');
+  const [imageInstallation, setImageInstallation] = useState<string>('');
+  const [framePosX, setFramePosX] = useState<number>(50);
+  const [framePosY, setFramePosY] = useState<number>(50);
+  const [frameWidth, setFrameWidth] = useState<number>(120);
+  const [frameHeight, setFrameHeight] = useState<number>(70);
+  const [dragActiveInstallation, setDragActiveInstallation] = useState<boolean>(false);
 
   // Immediate Input Validation Warnings
   const [widthWarning, setWidthWarning] = useState<string>('');
@@ -301,20 +382,22 @@ export default function App() {
   };
 
   // Drag and Drop Handlers
-  const handleDrag = (e: React.DragEvent, type: 'wide' | 'left' | 'right', isActive: boolean) => {
+  const handleDrag = (e: React.DragEvent, type: 'wide' | 'left' | 'right' | 'installation', isActive: boolean) => {
     e.preventDefault();
     e.stopPropagation();
     if (type === 'wide') setDragActiveWide(isActive);
     else if (type === 'left') setDragActiveLeft(isActive);
     else if (type === 'right') setDragActiveRight(isActive);
+    else if (type === 'installation') setDragActiveInstallation(isActive);
   };
 
-  const handleDrop = async (e: React.DragEvent, type: 'wide' | 'left' | 'right') => {
+  const handleDrop = async (e: React.DragEvent, type: 'wide' | 'left' | 'right' | 'installation') => {
     e.preventDefault();
     e.stopPropagation();
     if (type === 'wide') setDragActiveWide(false);
     else if (type === 'left') setDragActiveLeft(false);
     else if (type === 'right') setDragActiveRight(false);
+    else if (type === 'installation') setDragActiveInstallation(false);
 
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
       const file = e.dataTransfer.files[0];
@@ -322,7 +405,7 @@ export default function App() {
     }
   };
 
-  const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>, type: 'wide' | 'left' | 'right') => {
+  const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>, type: 'wide' | 'left' | 'right' | 'installation') => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
       await processUploadedFile(file, type);
@@ -330,7 +413,7 @@ export default function App() {
   };
 
   // Process and Optimize file via helper
-  const processUploadedFile = async (file: File, type: 'wide' | 'left' | 'right') => {
+  const processUploadedFile = async (file: File, type: 'wide' | 'left' | 'right' | 'installation') => {
     if (!file.type.startsWith('image/')) {
       alert('โปรดเลือกไฟล์รูปภาพเท่านั้น (.jpg, .png, .jpeg)');
       return;
@@ -342,6 +425,7 @@ export default function App() {
       if (type === 'wide') setImageWide(optimizedBase64);
       else if (type === 'left') setImageLeft(optimizedBase64);
       else if (type === 'right') setImageRight(optimizedBase64);
+      else if (type === 'installation') setImageInstallation(optimizedBase64);
     } catch (err) {
       console.error(err);
       alert('เกิดข้อผิดพลาดในการประมวลผลรูปภาพ กรุณาลองใหม่อีกครั้ง');
@@ -354,8 +438,8 @@ export default function App() {
     setCustomSchoolName('');
     setCoordinatorName('');
     setCoordinatorPhone('');
-    setColumnWidth('');
-    setColumnHeight('');
+    setColumnWidth('110');
+    setColumnHeight('60');
     setWallMaterial(WallMaterial.CONCRETE);
     setObstacles({
       hasOldFrame: false,
@@ -368,15 +452,21 @@ export default function App() {
     setOtherObstacleDetail('');
     setObstaclePositions({});
     setImageWide('');
+    setAdditionalImages([]);
     setImageLeft('');
     setImageRight('');
+    setImageInstallation('');
+    setFramePosX(50);
+    setFramePosY(50);
+    setFrameWidth(120);
+    setFrameHeight(70);
     setWidthWarning('');
     setHeightWarning('');
     setPhoneWarning('');
   };
 
   // Submit Handler
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     // Final checks
@@ -400,24 +490,20 @@ export default function App() {
       alert('โปรดระบุชั้นและอาคารที่ติดตั้ง');
       return;
     }
-    if (!columnWidth || widthWarning) {
-      alert('โปรดกรอกความกว้างเสาที่ถูกต้อง (เป็นเซนติเมตร)');
-      return;
-    }
-    if (!columnHeight || heightWarning) {
-      alert('โปรดกรอกความสูงเสาที่ถูกต้อง (เป็นเซนติเมตร)');
+    if (!imageInstallation) {
+      alert('โปรดอัปโหลดภาพถ่ายตำแหน่งติดตั้งและวางกรอบสีแดงในส่วนที่ 2');
       return;
     }
     if (!imageWide || !imageLeft || !imageRight) {
-      alert('โปรดอัปโหลดรูปภาพให้ครบถ้วนทั้ง 3 มุมกล้องตามเงื่อนไข');
+      alert('โปรดอัปโหลดรูปภาพหลักให้ครบถ้วนทั้ง 3 มุมกล้องตามเงื่อนไขในส่วนที่ 4');
       return;
     }
 
     setIsSubmitting(true);
 
     // Generate real-time blueprint report image base64
-    const parsedWidth = parseFloat(columnWidth);
-    const parsedHeight = parseFloat(columnHeight);
+    const parsedWidth = parseFloat(columnWidth || '110');
+    const parsedHeight = parseFloat(columnHeight || '60');
     const analysis = analyzeSurvey(parsedWidth, parsedHeight, obstacles, wallMaterial);
 
     const blueprintSVG = generateBlueprintSVG(
@@ -449,9 +535,15 @@ export default function App() {
         hasSpeaker: obstacles.hasSpeaker ? obstaclePositions.hasSpeaker : undefined,
         hasOther: obstacles.hasOther ? obstaclePositions.hasOther : undefined,
       },
-      imageWide,
+      imageWide: imageWide,
+      imageWideList: [imageWide, ...additionalImages],
       imageLeft,
       imageRight,
+      imageInstallation,
+      framePosX,
+      framePosY,
+      frameWidth,
+      frameHeight,
       imageReport: blueprintSVG,
       flag: analysis.flag,
       flagReason: analysis.reasons,
@@ -462,34 +554,73 @@ export default function App() {
       entryRegulations: entryRegulations.trim(),
     };
 
-    // If Google Apps Script Web App URL is configured, sync to Sheets & Drive
+    // We will update the submission with the real Google Drive folder URL if the server returns it
+    let finalSubmission = { ...newSubmission };
+
+    // 1. Pre-generate the PDF file as base64 to send to Google Drive
+    let pdfDataUrl = '';
+    try {
+      const pdfResult = await exportSurveyToPDF(newSubmission, { save: false, returnDataUrl: true });
+      if (typeof pdfResult === 'string') {
+        pdfDataUrl = pdfResult;
+        newSubmission.imageReportPdf = pdfDataUrl;
+        finalSubmission.imageReportPdf = pdfDataUrl;
+      }
+    } catch (pdfErr) {
+      console.error('Failed to pre-generate PDF for sync:', pdfErr);
+    }
+
+    // 2. If Google Apps Script Web App URL is configured, sync to Sheets & Drive
     if (googleAppsScriptUrl) {
       // Use text/plain to avoid CORS preflight (OPTIONS) which GAS doesn't handle well
-      // but still send valid JSON string in body
+      // but still send valid JSON string in body. With mode: 'cors', GAS supports redirection and returned JSON.
       fetch(googleAppsScriptUrl, {
         method: 'POST',
-        mode: 'no-cors',
+        mode: 'cors',
         headers: {
           'Content-Type': 'text/plain',
         },
         body: JSON.stringify({
           ...newSubmission,
           imageReport: blueprintSVG,
+          imageReportPdf: pdfDataUrl,
         }),
       })
-      .then(() => {
-        console.log('Sync request sent to Google Apps Script.');
+      .then(async (response) => {
+        if (response.ok) {
+          try {
+            const resText = await response.text();
+            const resJson = JSON.parse(resText);
+            if (resJson && resJson.status === 'success' && resJson.folderUrl) {
+              console.log('Successfully synchronized with Google. Folder URL:', resJson.folderUrl);
+              finalSubmission.googleDriveFolder = resJson.folderUrl;
+              
+              // Update state immediately if the submission was already added to state
+              setSubmissions((prev) =>
+                prev.map((sub) =>
+                  sub.id === newSubmission.id
+                    ? { ...sub, googleDriveFolder: resJson.folderUrl }
+                    : sub
+                )
+              );
+            }
+          } catch (e) {
+            console.error('Failed to parse sync response JSON:', e);
+          }
+        } else {
+          console.warn('Sync failed with status:', response.status);
+        }
       })
       .catch((err) => {
         console.error('Error synchronizing with Google API:', err);
       });
     }
 
-    // Delay 1.2s for native user feedback feeling
+    // Delay 1.0s for native user feedback feeling
     setTimeout(() => {
-      const updated = [newSubmission, ...submissions];
+      const updated = [finalSubmission, ...submissions];
       setSubmissions(updated);
-      setSelectedSubId(newSubmission.id); // auto select in dashboard
+      setSelectedSubId(finalSubmission.id); // auto select in dashboard
 
       setIsSubmitting(false);
       setShowSuccessModal(true);
@@ -497,17 +628,19 @@ export default function App() {
       // Reset form controls
       setInstallationPosition('left');
       setFrameOffsetY(0);
-    }, 1500);
+    }, 1000);
   };
 
   // Delete submission handler (For dashboard management)
   const handleDeleteSubmission = (id: string) => {
-    if (confirm('คุณแน่ใจหรือไม่ที่จะลบรายการสำรวจหน้างานชิ้นนี้?')) {
-      const updated = submissions.filter((s) => s.id !== id);
-      setSubmissions(updated);
-      if (selectedSubId === id && updated.length > 0) {
-        setSelectedSubId(updated[0].id);
-      }
+    // browser confirm dialog can be blocked in some iframe environments
+    // but for now we keep it simple or remove if reported as non-working
+    const updated = submissions.filter((s) => s.id !== id);
+    setSubmissions(updated);
+    
+    // Update selection if we deleted the currently selected one
+    if (selectedSubId === id) {
+      setSelectedSubId(updated.length > 0 ? updated[0].id : '');
     }
   };
 
@@ -777,81 +910,223 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* SECTION 2: ขนาดพื้นที่ และวัสดุ */}
+                  {/* SECTION 2: ตำแหน่งที่ต้องการติดตั้ง */}
                   <div className="space-y-4 pt-4 border-t border-slate-100">
                     <h3 className="font-bold text-slate-800 text-sm flex items-center gap-1.5 uppercase tracking-wider text-indigo-600">
-                      <Maximize2 className="w-4.5 h-4.5" /> ส่วนที่ 2: ขนาดและวัสดุโครงสร้างเสา
+                      <Maximize2 className="w-4.5 h-4.5" /> ส่วนที่ 2: ตำแหน่งที่ต้องการติดตั้ง
                     </h3>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      {/* Width input with absolute top label */}
-                      <div className="space-y-1">
-                        <div className="relative">
-                          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider absolute top-1.5 left-3">
-                            ความกว้างหน้าเสา (ซม.) <span className="text-red-500">*</span>
-                          </label>
-                          <input
-                            type="number"
-                            step="any"
-                            placeholder="พิมพ์หน่วยซม. เช่น 140"
-                            value={columnWidth}
-                            onChange={(e) => handleWidthChange(e.target.value)}
-                            className={`w-full pt-5 pb-1.5 px-3 border rounded-lg bg-slate-50 text-xs sm:text-sm font-mono focus:outline-none focus:ring-2 focus:bg-white transition-all ${
-                              widthWarning 
-                                ? 'border-amber-300 focus:border-amber-400 focus:ring-amber-500/10' 
-                                : 'border-slate-200 focus:border-indigo-600 focus:ring-indigo-600/10'
-                            }`}
-                            id="input-width"
-                            required
-                          />
-                        </div>
-                        <span className="block text-[10px] text-slate-400 leading-normal italic">
-                          * วัดเฉพาะพื้นที่ราบเรียบดิ่งตรง ไม่รวมคิ้วบัวหรือขอบม่าน
-                        </span>
-                        {widthWarning && (
-                          <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-xs text-amber-800 mt-1 font-semibold flex gap-2 items-start" id="width-warning-msg">
-                            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                            <span>{widthWarning}</span>
-                          </div>
-                        )}
-                      </div>
+                    <p className="text-xs text-slate-500 leading-relaxed font-sans">
+                      💡 อัปโหลดรูปภาพผนังเวทีของคุณครู จากนั้นแตะหรือคลิกบนจุดที่ต้องการติดตั้งเพื่อวางกรอบจำลองขนาด 110x60 ซม. (กรอบสีแดง) ในตำแหน่งจริงเพื่อให้เห็นภาพตรงกัน
+                    </p>
 
-                      {/* Height input with absolute top label */}
-                      <div className="space-y-1">
-                        <div className="relative">
-                          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider absolute top-1.5 left-3">
-                            ความสูงเสารวมพื้นถึงฝ้า (ซม.) <span className="text-red-500">*</span>
-                          </label>
-                          <input
-                            type="number"
-                            step="any"
-                            placeholder="พิมพ์หน่วยซม. เช่น 320"
-                            value={columnHeight}
-                            onChange={(e) => handleHeightChange(e.target.value)}
-                            className={`w-full pt-5 pb-1.5 px-3 border rounded-lg bg-slate-50 text-xs sm:text-sm font-mono focus:outline-none focus:ring-2 focus:bg-white transition-all ${
-                              heightWarning 
-                                ? 'border-amber-300 focus:border-amber-400 focus:ring-amber-500/10' 
-                                : 'border-slate-200 focus:border-indigo-600 focus:ring-indigo-600/10'
-                            }`}
-                            id="input-height"
-                            required
-                          />
-                        </div>
-                        <span className="block text-[10px] text-slate-400 leading-normal italic">
-                          &nbsp;
-                        </span>
-                        {heightWarning && (
-                          <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-xs text-amber-800 mt-1 font-semibold flex gap-2 items-start" id="height-warning-msg">
-                            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                            <span>{heightWarning}</span>
-                          </div>
-                        )}
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                          <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider">ความกว้างพื้นที่ติดตั้ง (ซม.)</label>
+                          <input type="number" className="w-full p-2 border border-slate-200 rounded-lg bg-slate-50" value={columnWidth} onChange={(e) => setColumnWidth(e.target.value)} />
+                      </div>
+                      <div className="space-y-1.5">
+                          <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider">ความสูงพื้นที่ติดตั้ง (ซม.)</label>
+                          <input type="number" className="w-full p-2 border border-slate-200 rounded-lg bg-slate-50" value={columnHeight} onChange={(e) => setColumnHeight(e.target.value)} />
                       </div>
                     </div>
 
+                    {/* Image Upload & Interactive Red Frame Placement */}
+                    <div className="space-y-3">
+                      {!imageInstallation ? (
+                        <div
+                          onDragOver={(e) => handleDrag(e, 'installation', true)}
+                          onDragLeave={(e) => handleDrag(e, 'installation', false)}
+                          onDrop={(e) => handleDrop(e, 'installation')}
+                          className={`w-full aspect-[16/10] sm:aspect-[16/9] bg-slate-50 rounded-xl border-2 border-dashed flex flex-col items-center justify-center relative overflow-hidden transition-all cursor-pointer ${
+                            dragActiveInstallation 
+                              ? 'border-indigo-600 bg-indigo-50/20' 
+                              : 'border-slate-200 hover:border-slate-300 hover:bg-slate-100/50'
+                          }`}
+                          id="dropzone-installation"
+                        >
+                          <div className="space-y-2 text-slate-400 text-center p-4">
+                            <Upload className="w-8 h-8 mx-auto text-indigo-500" />
+                            <div className="text-xs font-bold text-indigo-600 uppercase tracking-widest">UPLOAD INSTALLATION PHOTO</div>
+                            <p className="text-xs text-slate-400 px-4 font-medium font-sans">ลากวางรูปภาพผนังเวที หรือกดเพื่อเลือกไฟล์</p>
+                            <p className="text-[10px] text-slate-400 font-sans mt-1">เฉพาะไฟล์รูปภาพ .jpg, .png, .jpeg</p>
+                          </div>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="absolute inset-0 opacity-0 cursor-pointer"
+                            onChange={(e) => handleFileInputChange(e, 'installation')}
+                          />
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          {/* Simulated Canvas Container */}
+                          <div className="relative w-full max-w-2xl mx-auto rounded-xl overflow-hidden border border-slate-300 shadow-md bg-slate-900 select-none p-4 flex justify-center items-center">
+                            <div 
+                              className="relative cursor-crosshair inline-block max-w-full"
+                              onClick={(e) => {
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                const x = ((e.clientX - rect.left) / rect.width) * 100;
+                                const y = ((e.clientY - rect.top) / rect.height) * 100;
+                                setFramePosX(Math.max(0, Math.min(100, x)));
+                                setFramePosY(Math.max(0, Math.min(100, y)));
+                              }}
+                            >
+                              {/* The uploaded background image */}
+                              <img 
+                                src={imageInstallation} 
+                                alt="Installation Wall" 
+                                className="max-h-[450px] max-w-full w-auto h-auto object-contain pointer-events-none rounded-lg block border border-slate-700 bg-slate-950" 
+                              />
+                              
+                              {/* Draggable Red Box overlay */}
+                              <div 
+                                className="absolute border-[3px] border-red-500 bg-red-500/25 flex flex-col items-center justify-center rounded shadow-[0_0_15px_rgba(239,68,68,0.5)] transition-all duration-100 ease-out select-none"
+                                style={{
+                                  left: `${framePosX}%`,
+                                  top: `${framePosY}%`,
+                                  width: `${frameWidth}px`,
+                                  height: `${frameHeight}px`,
+                                  marginLeft: `${-frameWidth / 2}px`,
+                                  marginTop: `${-frameHeight / 2}px`,
+                                }}
+                              >
+                                <span className="bg-red-600 text-white font-sans text-[8px] sm:text-[9px] font-bold px-1 py-0.5 rounded shadow-sm leading-none whitespace-nowrap mb-0.5 scale-90 sm:scale-100">
+                                  110×60 ซม.
+                                </span>
+                                <span className="bg-slate-900/80 text-white font-sans text-[6px] sm:text-[7px] px-1 py-0.5 rounded mt-0.5 text-center leading-none select-none scale-75 sm:scale-90 whitespace-nowrap">
+                                  {getDistanceLabelFromWidth(frameWidth)}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-col gap-4 max-w-2xl mx-auto px-1">
+                            <div className="flex flex-wrap justify-between items-center gap-2">
+                              <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1 font-sans">
+                                📍 ตำแหน่ง: แนวนอน {Math.round(framePosX)}%, แนวตั้ง {Math.round(framePosY)}%
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => { setFramePosX(50); setFramePosY(50); }}
+                                  className="px-3 py-1.5 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                                >
+                                  รีเซ็ตตำแหน่ง
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setImageInstallation('')}
+                                  className="px-3 py-1.5 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" /> เปลี่ยนรูปใหม่
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Dynamic Frame Scale and Distance reference controls */}
+                            <div className="bg-slate-50 rounded-xl p-4 border border-slate-200/80 space-y-4">
+                              <div className="flex flex-col gap-1">
+                                <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5 uppercase tracking-wide">
+                                  📏 ระยะถ่ายภาพและประเมินสเกลกรอบรูป (110×60 ซม.)
+                                </span>
+                                <p className="text-[10px] text-slate-500 leading-normal">
+                                  โปรดเลือกสเกลระยะถ่ายภาพให้เหมาะสมเพื่อจำลองขนาดกรอบที่สมจริง (อัตราส่วนกว้าง 110 สูง 60 ซม. ตาม Reference ของครู)
+                                </p>
+                              </div>
+
+                              {/* Distance presets matching teachers reference image */}
+                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                {[
+                                  { label: 'ระยะ 1 (~4 เมตร)', w: 220, h: 120, detail: 'กรอบมองเห็นเด่นชัดมาก' },
+                                  { label: 'ระยะ 2 (~6 เมตร)', w: 147, h: 80, detail: 'ขนาดแนะนำเพื่อความคมชัด' },
+                                  { label: 'ระยะ 3 (~8 เมตร)', w: 110, h: 60, detail: 'ขนาดมาตรฐานถอยห่างทั่วไป' },
+                                  { label: 'ระยะ 4 (~12 เมตร)', w: 73, h: 40, detail: 'กรอบขนาดเล็ก ถ่ายไกล' },
+                                  { label: 'ระยะ 5 (~16 เมตร)', w: 55, h: 30, detail: 'กรอบขนาดเล็กมาก' },
+                                  { label: 'ระยะ 6 (~20 เมตร)', w: 44, h: 24, detail: 'กรอบขนาดจิ๋วจากมุมกว้างสุด' },
+                                ].map((p) => {
+                                  const isSelected = Math.abs(frameWidth - p.w) <= 3;
+                                  return (
+                                    <button
+                                      key={p.label}
+                                      type="button"
+                                      onClick={() => {
+                                        setFrameWidth(p.w);
+                                        setFrameHeight(p.h);
+                                      }}
+                                      className={`flex flex-col items-center justify-center p-2 rounded-xl border text-center transition-all cursor-pointer ${
+                                        isSelected
+                                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm shadow-indigo-100'
+                                          : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300 hover:bg-slate-50/50'
+                                      }`}
+                                    >
+                                      <span className="text-[10.5px] font-bold">{p.label}</span>
+                                      <span className="text-[8px] opacity-85 font-mono mt-0.5">{p.w} × {p.h} px</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              {/* Manual slider */}
+                              <div className="space-y-1.5 pt-1.5 border-t border-slate-200/60">
+                                <div className="flex justify-between items-center text-xs font-semibold text-slate-600">
+                                  <span>ปรับแต่งขนาดละเอียด (Fine-tune Scale)</span>
+                                  <span className="text-indigo-600 font-mono font-bold">กว้าง {frameWidth} px × สูง {frameHeight} px</span>
+                                </div>
+                                <div className="flex items-center gap-3">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const newW = Math.max(30, frameWidth - 5);
+                                      const newH = Math.round((60 / 110) * newW);
+                                      setFrameWidth(newW);
+                                      setFrameHeight(newH);
+                                    }}
+                                    className="w-7 h-7 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg flex items-center justify-center font-bold text-slate-600 cursor-pointer"
+                                  >
+                                    <Minus className="w-3.5 h-3.5" />
+                                  </button>
+                                  <input
+                                    type="range"
+                                    min="30"
+                                    max="300"
+                                    value={frameWidth}
+                                    onChange={(e) => {
+                                      const w = parseInt(e.target.value);
+                                      const h = Math.round((60 / 110) * w);
+                                      setFrameWidth(w);
+                                      setFrameHeight(h);
+                                    }}
+                                    className="flex-1 h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const newW = Math.min(300, frameWidth + 5);
+                                      const newH = Math.round((60 / 110) * newW);
+                                      setFrameWidth(newW);
+                                      setFrameHeight(newH);
+                                    }}
+                                    className="w-7 h-7 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg flex items-center justify-center font-bold text-slate-600 cursor-pointer"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                                <div className="flex justify-between text-[9px] font-bold text-slate-400">
+                                  <span>ขนาดจิ๋ว (30px)</span>
+                                  <span className="text-indigo-500 font-sans">{getDistanceLabelFromWidth(frameWidth)}</span>
+                                  <span>ขนาดใหญ่ (300px)</span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
                     {/* Wall material selection */}
-                    <div className="space-y-2">
-                      <label className="block text-xs font-bold text-slate-500 uppercase tracking-widest">วัสดุของผนังเสาหลัก <span className="text-red-500">*</span></label>
+                    <div className="space-y-2 pt-2">
+                      <label className="block text-xs font-bold text-slate-500 uppercase tracking-widest">วัสดุของผนัง <span className="text-red-500">*</span></label>
                       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                         {[
                           { val: WallMaterial.CONCRETE, label: 'ปูน/คอนกรีต' },
@@ -894,31 +1169,31 @@ export default function App() {
 
                     {/* Choose installation position: Left or Right of stage */}
                     <div className="space-y-2 pt-2">
-                      <label className="block text-xs font-bold text-slate-500 uppercase tracking-widest">
-                        ตำแหน่งของเสาเทียบกับตัวเวที <span className="text-red-500">*</span>
+                      <label className="block text-xs font-bold text-slate-500 uppercase tracking-widest leading-relaxed">
+                        หากหันหน้าเข้าหาเวที ตำแหน่งที่ต้องการติดอยู่ผนังด้านซ้ายหรือผนังด้านขวา <span className="text-red-500">*</span>
                       </label>
                       <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200 w-full sm:w-fit font-sans">
                         <button
                           type="button"
                           onClick={() => setInstallationPosition('left')}
-                          className={`flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
+                          className={`flex-1 sm:flex-initial px-5 py-2.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
                             installationPosition === 'left'
                               ? 'bg-indigo-600 text-white shadow-sm'
                               : 'text-slate-600 hover:text-indigo-600'
                           }`}
                         >
-                          เสาอยู่ฝั่งซ้ายของเวที
+                          ผนังด้านซ้าย
                         </button>
                         <button
                           type="button"
                           onClick={() => setInstallationPosition('right')}
-                          className={`flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
+                          className={`flex-1 sm:flex-initial px-5 py-2.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
                             installationPosition === 'right'
                               ? 'bg-indigo-600 text-white shadow-sm'
                               : 'text-slate-600 hover:text-indigo-600'
                           }`}
                         >
-                          เสาอยู่ฝั่งขวาของเวที
+                          ผนังด้านขวา
                         </button>
                       </div>
                     </div>
@@ -927,7 +1202,7 @@ export default function App() {
                   {/* SECTION 3: เช็กลิสต์สิ่งกีดขวาง */}
                   <div className="space-y-4 pt-4 border-t border-slate-100">
                     <h3 className="font-bold text-slate-800 text-sm flex items-center gap-1.5 uppercase tracking-wider text-indigo-600">
-                      <Info className="w-4.5 h-4.5" /> ส่วนที่ 3: เช็กลิสต์วัตถุ/สิ่งกีดขวางบนเสาเดิม
+                      <Info className="w-4.5 h-4.5" /> ส่วนที่ 3: ตำแหน่งที่จะติดตั้งรูปมีสิ่งกีดขวางหรือไม่
                     </h3>
 
                     <div className="space-y-2 bg-slate-50 p-4 rounded-lg border border-slate-200/60">
@@ -935,7 +1210,7 @@ export default function App() {
                         { key: 'hasOldFrame', label: 'มีกรอบรูปเดิม/พระบรมฉายาลักษณ์ติดอยู่' },
                         { key: 'hasText', label: 'มีตัวอักษรไม้/อะคริลิก (คติพจน์) ติดอยู่' },
                         { key: 'hasGateDecor', label: 'มีซุ้มประตูตกแต่งขอบนูนด้านล่าง' },
-                        { key: 'hasSpeaker', label: 'มีตู้ลำโพง/เครื่องเสียงบดบังโครงเสา' },
+                        { key: 'hasSpeaker', label: 'มีตู้ลำโพง/เครื่องเสียงบดบังโครง' },
                         { key: 'hasOther', label: 'อื่น ๆ (โปรดระบุรายละเอียด)' },
                         { key: 'isEmpty', label: 'พื้นที่โล่ง ไม่มีสิ่งกีดขวางใดๆ ทั้งสิ้น' },
                       ].map((item) => {
@@ -1041,9 +1316,9 @@ export default function App() {
                     </h3>
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      {/* Box 1: Wide Shot */}
+                      {/* Box 1: Wide Shot (Surrounding stage) */}
                       <div className="space-y-1">
-                        <span className="block text-xs font-bold text-slate-500 uppercase tracking-wider">1. ภาพเวทีแนวกว้าง (Wide Shot)</span>
+                        <span className="block text-xs font-bold text-slate-500 uppercase tracking-wider">1. ภาพเวทีโดยรอบทั้งหมด (มุมกว้าง)</span>
                         <div
                           onDragOver={(e) => handleDrag(e, 'wide', true)}
                           onDragLeave={(e) => handleDrag(e, 'wide', false)}
@@ -1094,7 +1369,7 @@ export default function App() {
 
                       {/* Box 2: Left Column */}
                       <div className="space-y-1">
-                        <span className="block text-xs font-bold text-slate-500 uppercase tracking-wider">2. เสาฝั่งซ้ายเต็มต้น (Left Column)</span>
+                        <span className="block text-xs font-bold text-slate-500 uppercase tracking-wider">2. ภาพเวทีโดยรอบทั้งหมด (เสาฝั่งซ้าย)</span>
                         <div
                           onDragOver={(e) => handleDrag(e, 'left', true)}
                           onDragLeave={(e) => handleDrag(e, 'left', false)}
@@ -1145,7 +1420,7 @@ export default function App() {
 
                       {/* Box 3: Right Column */}
                       <div className="space-y-1">
-                        <span className="block text-xs font-bold text-slate-500 uppercase tracking-wider">3. เสาฝั่งขวาเต็มต้น (Right Column)</span>
+                        <span className="block text-xs font-bold text-slate-500 uppercase tracking-wider">3. ภาพเวทีโดยรอบทั้งหมด (เสาฝั่งขวา)</span>
                         <div
                           onDragOver={(e) => handleDrag(e, 'right', true)}
                           onDragLeave={(e) => handleDrag(e, 'right', false)}
@@ -1191,6 +1466,64 @@ export default function App() {
                             className="absolute inset-0 opacity-0 cursor-pointer"
                             onChange={(e) => handleFileInputChange(e, 'right')}
                           />
+                        </div>
+                      </div>
+
+                      {/* Additional Photos Section */}
+                      <div className="col-span-full pt-2">
+                        <div className="flex items-center justify-between mb-2 border-b border-slate-100 pb-1">
+                          <span className="block text-xs font-bold text-slate-500 uppercase tracking-wider">
+                            📸 ภาพเวทีโดยรอบเพิ่มเติม (สูงสุด 5 ภาพ)
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-medium font-sans bg-slate-100 px-2 py-0.5 rounded-full">
+                            {additionalImages.length} / 5 ภาพ
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap gap-3">
+                          {additionalImages.map((img, index) => (
+                            <div key={index} className="w-24 h-18 sm:w-28 sm:h-21 rounded-lg overflow-hidden relative border border-slate-200 shadow-sm group">
+                              <img src={img} alt={`Additional ${index}`} className="w-full h-full object-cover" />
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setAdditionalImages(additionalImages.filter((_, i) => i !== index));
+                                }}
+                                className="absolute top-1 right-1 p-1 bg-red-600 text-white rounded-full transition-colors opacity-90 hover:opacity-100"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ))}
+
+                          {additionalImages.length < 5 && (
+                            <div className="w-24 h-18 sm:w-28 sm:h-21 bg-slate-50 rounded-lg border-2 border-dashed border-slate-200 hover:border-indigo-500 hover:bg-slate-100/50 flex flex-col items-center justify-center relative overflow-hidden transition-all cursor-pointer">
+                              <Plus className="w-5 h-5 text-indigo-500" />
+                              <span className="text-[8px] font-bold text-indigo-600 tracking-wider mt-1 uppercase">เพิ่มรูป</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="absolute inset-0 opacity-0 cursor-pointer"
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  if (file) {
+                                    if (!file.type.startsWith('image/')) {
+                                      alert('โปรดเลือกไฟล์รูปภาพเท่านั้น (.jpg, .png, .jpeg)');
+                                      return;
+                                    }
+                                    try {
+                                      const optimizedBase64 = await optimizeImage(file);
+                                      setAdditionalImages([...additionalImages, optimizedBase64]);
+                                    } catch (err) {
+                                      console.error(err);
+                                      alert('เกิดข้อผิดพลาดในการประมวลผลรูปภาพ');
+                                    }
+                                  }
+                                }}
+                              />
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1473,7 +1806,7 @@ export default function App() {
                               wallMaterial={selectedSubmission.wallMaterial}
                               installationPosition={selectedSubmission.installationPosition || 'left'}
                               frameOffsetY={selectedSubmission.frameOffsetY || 0}
-                              isInteractive={true}
+                              isInteractive={false}
                               onToggleObstacle={(key) => handleUpdateSubmissionObstacles(selectedSubmission.id, key)}
                               onFrameOffsetChange={(offset) => handleUpdateSubmissionProperty(selectedSubmission.id, 'frameOffsetY', offset)}
                               onPositionChange={(pos) => handleUpdateSubmissionProperty(selectedSubmission.id, 'installationPosition', pos)}
@@ -1487,12 +1820,13 @@ export default function App() {
                                 ภาพหลักฐานประกอบการสำรวจหน้างาน (Survey Photo Evidences)
                               </h4>
 
-                              <div className="grid grid-cols-3 gap-3">
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                                 {[
-                                  { src: selectedSubmission.imageWide, title: 'ภาพมุมกว้าง (Wide Shot)' },
+                                  ...(selectedSubmission.imageWideList || []).map((img, idx) => ({ src: img, title: `ภาพมุมกว้าง (${idx + 1})` })),
                                   { src: selectedSubmission.imageLeft, title: 'เสาฝั่งซ้าย (Left Column)' },
                                   { src: selectedSubmission.imageRight, title: 'เสาฝั่งขวา (Right Column)' },
-                                ].map((img, iIdx) => (
+                                  { src: selectedSubmission.imageInstallation, title: 'ภาพตำแหน่งติดตั้งจริง' },
+                                ].filter(img => !!img.src).map((img, iIdx) => (
                                   <div
                                     key={iIdx}
                                     onClick={() => setLightboxImage({ src: img.src, title: `${selectedSubmission.schoolName} - ${img.title}` })}
@@ -1509,6 +1843,80 @@ export default function App() {
                                 ))}
                               </div>
                             </div>
+
+                            {selectedSubmission.imageInstallation && (() => {
+                              const schoolNameParam = selectedSubmission.schoolName === 'อื่น ๆ' && selectedSubmission.customSchoolName
+                                ? selectedSubmission.customSchoolName
+                                : selectedSubmission.schoolName;
+                              const driveFolderUrl = selectedSubmission.googleDriveFolder || 
+                                `https://drive.google.com/drive/folders/16dBs7GSmcgNw9fve96T1rGvRD8vwiQah?q=${encodeURIComponent(schoolNameParam)}`;
+
+                              return (
+                                <div className="space-y-2.5 pt-4 border-t border-slate-100">
+                                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                    <h4 className="font-bold text-slate-800 text-sm flex items-center gap-2">
+                                      <Maximize2 className="w-4 h-4 text-slate-500" />
+                                      ภาพจุดติดตั้งจริงที่ระบุ (Simulated Installation Position)
+                                    </h4>
+                                    <a
+                                      href={driveFolderUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm transition-colors cursor-pointer w-fit"
+                                    >
+                                      <FolderOpen className="w-3.5 h-3.5" />
+                                      <span>เปิดโฟลเดอร์ Google Drive ↗</span>
+                                    </a>
+                                  </div>
+                                  
+                                  <div className="relative w-full rounded-xl overflow-hidden border border-slate-200 shadow-xs bg-slate-900 select-none p-4 flex justify-center items-center">
+                                    <div className="relative cursor-default inline-block max-w-full">
+                                      <img 
+                                        src={selectedSubmission.imageInstallation} 
+                                        alt="Simulated Wall" 
+                                        className="max-h-[360px] max-w-full w-auto h-auto object-contain rounded-lg block border border-slate-700 bg-slate-950" 
+                                      />
+                                      <div 
+                                        className="absolute border-[3px] border-red-500 bg-red-500/25 flex flex-col items-center justify-center rounded shadow-[0_0_15px_rgba(239,68,68,0.6)] pointer-events-none select-none transition-all duration-100 ease-out"
+                                        style={{
+                                          left: `${selectedSubmission.framePosX ?? 50}%`,
+                                          top: `${selectedSubmission.framePosY ?? 50}%`,
+                                          width: `${selectedSubmission.frameWidth || 110}px`,
+                                          height: `${selectedSubmission.frameHeight || 60}px`,
+                                          marginLeft: `${-((selectedSubmission.frameWidth || 110) / 2)}px`,
+                                          marginTop: `${-((selectedSubmission.frameHeight || 60) / 2)}px`,
+                                        }}
+                                      >
+                                        <span className="bg-red-600 text-white font-sans text-[7px] sm:text-[8px] font-bold px-1 py-0.5 rounded shadow-sm leading-none whitespace-nowrap mb-0.5">
+                                          110×60 ซม.
+                                        </span>
+                                        <span className="bg-slate-900/85 text-white font-sans text-[5.5px] sm:text-[6px] px-1 py-0.5 rounded mt-0.5 text-center leading-none select-none scale-90 whitespace-nowrap">
+                                          {getDistanceLabelFromWidth(selectedSubmission.frameWidth || 110)}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  {/* Scale and position info (Read-only) */}
+                                  <div className="bg-slate-50 rounded-xl p-4 border border-slate-100 flex items-center justify-between">
+                                    <div className="flex items-center gap-2.5">
+                                      <div className="w-8 h-8 bg-amber-50 text-amber-600 rounded-lg flex items-center justify-center font-bold text-xs">
+                                        📍
+                                      </div>
+                                      <div>
+                                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">ตำแหน่งจำลองบนรูปภาพจริง (Read-Only)</span>
+                                        <span className="text-xs font-bold text-slate-700">
+                                          ตำแหน่งพิกัด X: {Math.round(selectedSubmission.framePosX ?? 50)}% | Y: {Math.round(selectedSubmission.framePosY ?? 50)}% ({getDistanceLabelFromWidth(selectedSubmission.frameWidth || 110)})
+                                        </span>
+                                      </div>
+                                    </div>
+                                    <span className="text-[10px] bg-slate-200/80 text-slate-600 font-bold px-2.5 py-0.5 rounded-full border border-slate-300/30">
+                                      ดูได้อย่างเดียว
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            })()}
 
                             {/* Auto recommended technician tools */}
                             <div className="pt-4 border-t border-slate-100">

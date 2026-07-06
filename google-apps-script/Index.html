@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบหลังบ้านสำรวจหน้างานติดตั้งกรอบรูปเกียรติยศ</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter & Prompt Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  
+  <style>
+    body {
+      font-family: 'Prompt', 'Inter', sans-serif;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="bg-slate-900 text-white shadow-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5 flex flex-col sm:flex-row justify-between items-center gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-400 flex items-center justify-center border border-indigo-500/20">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg font-bold tracking-tight">ระบบจัดเก็บและประเมินผลสำรวจหน้างาน</h1>
+          <p class="text-xs text-slate-400">ฐานข้อมูลรายงานทางเทคนิคทีมช่างติดตั้ง (Google Apps Script Web App)</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="fetchData()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-sm transition-all flex items-center gap-2">
+          <svg class="w-4 h-4 animate-spin-hover" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 1121.21 8H15.25"></path>
+          </svg>
+          รีเฟรชข้อมูล
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+
+    <!-- Loading State -->
+    <div id="loading-spinner" class="flex flex-col items-center justify-center py-16 space-y-3">
+      <div class="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
+      <p class="text-sm font-medium text-slate-500">กำลังโหลดข้อมูลจาก Google Sheet...</p>
+    </div>
+
+    <!-- Error State -->
+    <div id="error-banner" class="hidden bg-rose-50 border border-rose-200 text-rose-800 rounded-xl p-4 text-sm leading-relaxed flex items-start gap-3">
+      <svg class="w-5 h-5 text-rose-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+      </svg>
+      <div>
+        <span class="font-bold">เกิดข้อผิดพลาด:</span>
+        <span id="error-message">ไม่สามารถโหลดข้อมูลได้ หรือยังไม่ได้เรียกใช้งาน setupDatabase</span>
+      </div>
+    </div>
+
+    <!-- Stats Dashboard (Hidden until loaded) -->
+    <div id="stats-section" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-xs flex items-center justify-between">
+        <div>
+          <span class="block text-xs font-bold text-slate-400 uppercase tracking-wider">ทั้งหมด</span>
+          <span class="text-3xl font-extrabold text-slate-900 mt-1 block" id="stat-total">0</span>
+        </div>
+        <div class="p-3 bg-slate-100 rounded-lg text-slate-600">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+          </svg>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-xs flex items-center justify-between">
+        <div>
+          <span class="block text-xs font-bold text-red-500 uppercase tracking-wider">ติดขัดรุนแรง (RED)</span>
+          <span class="text-3xl font-extrabold text-red-600 mt-1 block" id="stat-red">0</span>
+        </div>
+        <div class="p-3 bg-red-50 text-red-600 rounded-lg">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+          </svg>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-xs flex items-center justify-between">
+        <div>
+          <span class="block text-xs font-bold text-amber-500 uppercase tracking-wider">ต้องเฝ้าระวัง (YELLOW)</span>
+          <span class="text-3xl font-extrabold text-amber-600 mt-1 block" id="stat-yellow">0</span>
+        </div>
+        <div class="p-3 bg-amber-50 text-amber-600 rounded-lg">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+          </svg>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-xs flex items-center justify-between">
+        <div>
+          <span class="block text-xs font-bold text-emerald-500 uppercase tracking-wider">ปกติ/ราบรื่น (GREEN)</span>
+          <span class="text-3xl font-extrabold text-emerald-600 mt-1 block" id="stat-green">0</span>
+        </div>
+        <div class="p-3 bg-emerald-50 text-emerald-600 rounded-lg">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <!-- Filters Section (Hidden until loaded) -->
+    <div id="filter-section" class="hidden bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col md:flex-row gap-4 items-center">
+      <div class="w-full md:flex-1 relative">
+        <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 pointer-events-none">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+          </svg>
+        </span>
+        <input type="text" id="search-input" oninput="applyFilters()" placeholder="ค้นหาตามชื่อโรงเรียน, ผู้ติดต่อ, หรือเบอร์โทร..." class="w-full pl-9 pr-4 py-2 text-sm border border-slate-200 rounded-lg bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500/15 focus:border-indigo-500 focus:bg-white transition-all">
+      </div>
+      <div class="w-full md:w-auto flex flex-wrap gap-2">
+        <button onclick="setFlagFilter('ALL')" id="filter-all" class="px-3.5 py-1.5 text-xs font-bold rounded-lg border bg-slate-800 text-white border-slate-800 transition-all">ทั้งหมด</button>
+        <button onclick="setFlagFilter('RED')" id="filter-red" class="px-3.5 py-1.5 text-xs font-bold rounded-lg border bg-white text-red-600 border-red-200 hover:bg-red-50 transition-all">🔴 RED</button>
+        <button onclick="setFlagFilter('YELLOW')" id="filter-yellow" class="px-3.5 py-1.5 text-xs font-bold rounded-lg border bg-white text-amber-600 border-amber-200 hover:bg-amber-50 transition-all">🟡 YELLOW</button>
+        <button onclick="setFlagFilter('GREEN')" id="filter-green" class="px-3.5 py-1.5 text-xs font-bold rounded-lg border bg-white text-emerald-600 border-emerald-200 hover:bg-emerald-50 transition-all">🟢 GREEN</button>
+      </div>
+    </div>
+
+    <!-- Data Table Card (Hidden until loaded) -->
+    <div id="table-card" class="hidden bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm flex flex-col">
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-widest">
+              <th class="px-6 py-4">สถานะประเมิน</th>
+              <th class="px-6 py-4">ชื่อโรงเรียน</th>
+              <th class="px-6 py-4">ผู้สำรวจ/ผู้ติดต่อ</th>
+              <th class="px-6 py-4 text-center">ขนาดเสา (ซม.)</th>
+              <th class="px-6 py-4">วัสดุผนัง</th>
+              <th class="px-6 py-4">สิ่งกีดขวาง</th>
+              <th class="px-6 py-4 text-center">จัดการ</th>
+            </tr>
+          </thead>
+          <tbody id="submissions-tbody" class="divide-y divide-slate-100 text-sm">
+            <!-- Table rows dynamically populated -->
+          </tbody>
+        </table>
+      </div>
+      <div id="empty-state" class="hidden py-16 text-center">
+        <svg class="w-12 h-12 text-slate-300 mx-auto mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+        </svg>
+        <h4 class="font-bold text-slate-700 text-sm">ไม่พบข้อมูลรายงานตามเงื่อนไข</h4>
+        <p class="text-xs text-slate-400 mt-1">ลองเปลี่ยนคำค้นหาหรือตัวกรองระดับความเสี่ยง</p>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="bg-slate-100 border-t border-slate-200 py-6 text-center text-xs text-slate-400">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <p>© 2026 ระบบสำรวจหน้างานติดตั้งกรอบรูปพระบรมฉายาลักษณ์. ขับเคลื่อนด้วย Google Apps Script & Google Sheets.</p>
+    </div>
+  </footer>
+
+  <!-- Details Modal -->
+  <div id="detail-modal" class="hidden fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in duration-200">
+      
+      <!-- Modal Header -->
+      <div class="bg-slate-900 text-white p-5 flex justify-between items-center shrink-0">
+        <div class="flex items-center gap-2.5">
+          <span id="modal-badge" class="px-2 py-0.5 rounded text-[10px] font-extrabold tracking-wider uppercase">RED</span>
+          <h2 class="text-base font-bold" id="modal-school-name">-</h2>
+        </div>
+        <button onclick="closeModal()" class="text-slate-400 hover:text-white transition-colors p-1 rounded-lg hover:bg-white/10">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="flex-grow overflow-y-auto p-6 space-y-6">
+        
+        <!-- Grid layout for detailed info -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div class="space-y-4">
+            <h3 class="text-xs font-bold text-slate-400 uppercase tracking-widest border-b border-slate-100 pb-1.5">📋 ข้อมูลทั่วไป</h3>
+            <div class="space-y-2.5 text-xs text-slate-600">
+              <div class="flex justify-between"><span class="font-medium text-slate-400">Submission ID:</span> <span class="font-mono text-slate-900" id="m-id">-</span></div>
+              <div class="flex justify-between"><span class="font-medium text-slate-400">วันที่ส่งรายงาน:</span> <span class="font-medium text-slate-900" id="m-date">-</span></div>
+              <div class="flex justify-between"><span class="font-medium text-slate-400">ผู้สำรวจ/ช่างติดตั้ง:</span> <span class="font-bold text-indigo-600" id="m-coordinator">-</span></div>
+              <div class="flex justify-between"><span class="font-medium text-slate-400">เบอร์โทรติดต่อ:</span> <span class="font-medium text-slate-900" id="m-phone">-</span></div>
+              <div class="flex justify-between"><span class="font-medium text-slate-400">ชั้นที่ติดตั้ง:</span> <span class="font-medium text-slate-900" id="m-floor">-</span></div>
+              <div class="flex justify-between"><span class="font-medium text-slate-400">มาตรการทางโรงเรียน:</span> <span class="font-medium text-slate-900" id="m-regulations">-</span></div>
+            </div>
+          </div>
+
+          <div class="space-y-4">
+            <h3 class="text-xs font-bold text-slate-400 uppercase tracking-widest border-b border-slate-100 pb-1.5">📏 มิติตัวเสาและผนัง</h3>
+            <div class="space-y-2.5 text-xs text-slate-600">
+              <div class="flex justify-between"><span class="font-medium text-slate-400">ความกว้างตัวเสา:</span> <span class="font-bold text-slate-900" id="m-width">- ซม.</span></div>
+              <div class="flex justify-between"><span class="font-medium text-slate-400">ความสูงตัวเสา:</span> <span class="font-bold text-slate-900" id="m-height">- ซม.</span></div>
+              <div class="flex justify-between"><span class="font-medium text-slate-400">วัสดุโครงสร้างผนัง:</span> <span class="font-bold text-indigo-600" id="m-material">-</span></div>
+              <div class="flex justify-between"><span class="font-medium text-slate-400">ตำแหน่งข้างเวที:</span> <span class="font-medium text-slate-900" id="m-side">-</span></div>
+              <div class="flex justify-between"><span class="font-medium text-slate-400">ระยะขยับกรอบแดง:</span> <span class="font-medium text-slate-900" id="m-offset">- ซม.</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Risks & Obstacles -->
+        <div class="space-y-3 bg-slate-50 border border-slate-200 rounded-xl p-4">
+          <h4 class="text-xs font-extrabold text-slate-500 uppercase tracking-wider">⚠️ สิ่งกีดขวางและประเด็นที่พบ</h4>
+          <div class="space-y-2 text-xs">
+            <div>
+              <span class="font-medium text-slate-400">รายการสิ่งกีดขวาง:</span>
+              <p class="font-semibold text-slate-800 mt-0.5" id="m-obstacles">-</p>
+            </div>
+            <div id="m-obstacle-detail-container">
+              <span class="font-medium text-slate-400">รายละเอียดเพิ่มเติม:</span>
+              <p class="font-medium text-slate-800 mt-0.5" id="m-obstacle-detail">-</p>
+            </div>
+            <div id="m-risk-reason-container" class="border-t border-slate-200 pt-2 mt-2">
+              <span class="font-bold text-rose-600">เหตุผลที่มีความเสี่ยง:</span>
+              <p class="font-semibold text-rose-800 mt-0.5 whitespace-pre-line" id="m-risk-reasons">-</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Drive link button -->
+        <div class="flex justify-center">
+          <a id="m-drive-link" href="#" target="_blank" class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path>
+            </svg>
+            เปิดโฟลเดอร์เก็บไฟล์และภาพถ่ายใน Google Drive ↗
+          </a>
+        </div>
+
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="bg-slate-50 p-4 border-t border-slate-100 flex justify-end shrink-0">
+        <button onclick="closeModal()" class="px-4 py-2 border border-slate-200 bg-white text-slate-700 text-xs font-bold rounded-lg hover:bg-slate-50 transition-colors">ปิดหน้าต่าง</button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- JavaScript Integration with Apps Script -->
+  <script>
+    // Local memory cache for spreadsheet data
+    let allSubmissions = [];
+    let activeFilter = 'ALL';
+
+    // Auto-fetch data on start
+    document.addEventListener('DOMContentLoaded', () => {
+      fetchData();
+    });
+
+    function fetchData() {
+      // Toggle views
+      document.getElementById('loading-spinner').classList.remove('hidden');
+      document.getElementById('error-banner').classList.add('hidden');
+      document.getElementById('stats-section').classList.add('hidden');
+      document.getElementById('filter-section').classList.add('hidden');
+      document.getElementById('table-card').classList.add('hidden');
+
+      // Detect if we are inside Apps Script environment
+      if (typeof google !== 'undefined' && google.script && google.script.run) {
+        google.script.run
+          .withSuccessHandler(onSuccessFetch)
+          .withFailureHandler(onFailureFetch)
+          .listSubmissions();
+      } else {
+        // Fallback for local development or styling preview with mock data
+        console.warn('Google Apps Script API not found. Loading simulation mock data.');
+        setTimeout(() => {
+          onSuccessFetch([
+            {
+              'Submission ID': 'SURVEY-943943',
+              'Submitted At': '2026-07-01 15:35:10',
+              'School Name': 'สารสาสน์วิเทศบ้านแพ้ว',
+              'Coordinator': 'ผอ.เบญจ',
+              'Phone': '0871616230',
+              'Width cm': 180,
+              'Height cm': 520,
+              'Wall Material': 'ผนังเบา / ยิปซั่ม',
+              'Stage Side': 'ซ้ายของเวที',
+              'Floor / Building': 'ชั้น 3',
+              'Entry Regulations': 'แลกบัตร',
+              'Risk Flag': 'RED',
+              'Risk Reasons': 'มีกรอบรูปเดิม\nมีตัวอักษรไม้\nซุ้มประตูกีดขวาง',
+              'Obstacle Summary': 'กรอบรูปเดิม, ตัวอักษรไม้, ซุ้มประตูตกแต่ง',
+              'Google Drive Folder': 'https://drive.google.com'
+            },
+            {
+              'Submission ID': 'SURVEY-112233',
+              'Submitted At': '2026-07-01 11:20:00',
+              'School Name': 'โรงเรียนอนุบาลสวนทวี',
+              'Coordinator': 'นายประสิทธิ์ สุขใจ',
+              'Phone': '0812345678',
+              'Width cm': 210,
+              'Height cm': 450,
+              'Wall Material': 'ปูนฉาบเรียบ',
+              'Stage Side': 'ขวาของเวที',
+              'Floor / Building': 'ชั้น 1 อาคารเรียน',
+              'Entry Regulations': 'แลกบัตรเข้าโรงเรียน',
+              'Risk Flag': 'GREEN',
+              'Risk Reasons': '',
+              'Obstacle Summary': 'พื้นที่โล่ง',
+              'Google Drive Folder': 'https://drive.google.com'
+            }
+          ]);
+        }, 1200);
+      }
+    }
+
+    function onSuccessFetch(data) {
+      allSubmissions = data || [];
+      
+      // Update UI elements
+      document.getElementById('loading-spinner').classList.add('hidden');
+      document.getElementById('stats-section').classList.remove('hidden');
+      document.getElementById('filter-section').classList.remove('hidden');
+      document.getElementById('table-card').classList.remove('hidden');
+
+      calculateStats();
+      renderTable(allSubmissions);
+    }
+
+    function onFailureFetch(err) {
+      document.getElementById('loading-spinner').classList.add('hidden');
+      document.getElementById('error-banner').classList.remove('hidden');
+      document.getElementById('error-message').textContent = err && err.message ? err.message : String(err);
+    }
+
+    function calculateStats() {
+      const total = allSubmissions.length;
+      const red = allSubmissions.filter(item => String(item['Risk Flag']).toUpperCase() === 'RED').length;
+      const yellow = allSubmissions.filter(item => String(item['Risk Flag']).toUpperCase() === 'YELLOW').length;
+      const green = allSubmissions.filter(item => String(item['Risk Flag']).toUpperCase() === 'GREEN' || !item['Risk Flag']).length;
+
+      document.getElementById('stat-total').textContent = total;
+      document.getElementById('stat-red').textContent = red;
+      document.getElementById('stat-yellow').textContent = yellow;
+      document.getElementById('stat-green').textContent = green;
+    }
+
+    function renderTable(list) {
+      const tbody = document.getElementById('submissions-tbody');
+      tbody.innerHTML = '';
+
+      if (list.length === 0) {
+        document.getElementById('empty-state').classList.remove('hidden');
+        return;
+      }
+      document.getElementById('empty-state').classList.add('hidden');
+
+      list.forEach((item, index) => {
+        const tr = document.createElement('tr');
+        tr.className = "hover:bg-slate-50 transition-colors cursor-pointer";
+        tr.onclick = () => openModal(item);
+
+        const flag = String(item['Risk Flag'] || 'GREEN').toUpperCase();
+        let badgeClass = "bg-emerald-500/10 text-emerald-600 border border-emerald-500/20";
+        let dotClass = "bg-emerald-500";
+        let statusText = "ปกติ / GREEN";
+
+        if (flag === 'RED') {
+          badgeClass = "bg-rose-500/10 text-rose-600 border border-rose-500/20";
+          dotClass = "bg-rose-500";
+          statusText = "เสี่ยงสูง / RED";
+        } else if (flag === 'YELLOW') {
+          badgeClass = "bg-amber-500/10 text-amber-600 border border-amber-500/20";
+          dotClass = "bg-amber-500";
+          statusText = "เฝ้าระวัง / YELLOW";
+        }
+
+        const width = item['Width cm'] || '-';
+        const height = item['Height cm'] || '-';
+        const obstacles = item['Obstacle Summary'] || 'พื้นที่โล่ง';
+
+        tr.innerHTML = `
+          <td class="px-6 py-4">
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${badgeClass}">
+              <span class="w-1.5 h-1.5 rounded-full ${dotClass}"></span>
+              ${statusText}
+            </span>
+          </td>
+          <td class="px-6 py-4 font-bold text-slate-900">${item['School Name'] || 'ไม่ระบุชื่อ'}</td>
+          <td class="px-6 py-4">
+            <div class="font-medium text-slate-800">${item['Coordinator'] || '-'}</div>
+            <div class="text-xs text-slate-400 mt-0.5">${item['Phone'] || '-'}</div>
+          </td>
+          <td class="px-6 py-4 text-center font-mono font-medium">${width} x ${height}</td>
+          <td class="px-6 py-4 text-xs text-slate-600">${item['Wall Material'] || '-'}</td>
+          <td class="px-6 py-4">
+            <p class="text-xs text-slate-500 truncate max-w-[200px]" title="${obstacles}">${obstacles}</p>
+          </td>
+          <td class="px-6 py-4 text-center">
+            <button class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg transition-all">
+              ดูข้อมูลเพิ่มเติม
+            </button>
+          </td>
+        `;
+
+        tbody.appendChild(tr);
+      });
+    }
+
+    function setFlagFilter(filter) {
+      activeFilter = filter;
+      
+      // Update buttons
+      const buttons = {
+        'ALL': document.getElementById('filter-all'),
+        'RED': document.getElementById('filter-red'),
+        'YELLOW': document.getElementById('filter-yellow'),
+        'GREEN': document.getElementById('filter-green')
+      };
+
+      Object.keys(buttons).forEach(key => {
+        if (!buttons[key]) return;
+        if (key === filter) {
+          if (key === 'ALL') {
+            buttons[key].className = "px-3.5 py-1.5 text-xs font-bold rounded-lg border bg-slate-800 text-white border-slate-800 transition-all";
+          } else if (key === 'RED') {
+            buttons[key].className = "px-3.5 py-1.5 text-xs font-bold rounded-lg border bg-rose-600 text-white border-rose-600 transition-all";
+          } else if (key === 'YELLOW') {
+            buttons[key].className = "px-3.5 py-1.5 text-xs font-bold rounded-lg border bg-amber-500 text-white border-amber-500 transition-all";
+          } else if (key === 'GREEN') {
+            buttons[key].className = "px-3.5 py-1.5 text-xs font-bold rounded-lg border bg-emerald-600 text-white border-emerald-600 transition-all";
+          }
+        } else {
+          if (key === 'ALL') {
+            buttons[key].className = "px-3.5 py-1.5 text-xs font-bold rounded-lg border bg-white text-slate-700 border-slate-200 hover:bg-slate-50 transition-all";
+          } else if (key === 'RED') {
+            buttons[key].className = "px-3.5 py-1.5 text-xs font-bold rounded-lg border bg-white text-red-600 border-red-200 hover:bg-red-50 transition-all";
+          } else if (key === 'YELLOW') {
+            buttons[key].className = "px-3.5 py-1.5 text-xs font-bold rounded-lg border bg-white text-amber-600 border-amber-200 hover:bg-amber-50 transition-all";
+          } else if (key === 'GREEN') {
+            buttons[key].className = "px-3.5 py-1.5 text-xs font-bold rounded-lg border bg-white text-emerald-600 border-emerald-200 hover:bg-emerald-50 transition-all";
+          }
+        }
+      });
+
+      applyFilters();
+    }
+
+    function applyFilters() {
+      const searchVal = document.getElementById('search-input').value.toLowerCase().trim();
+      
+      let filtered = allSubmissions;
+
+      // 1. Filter by Risk Flag
+      if (activeFilter !== 'ALL') {
+        filtered = filtered.filter(item => {
+          const flag = String(item['Risk Flag'] || 'GREEN').toUpperCase();
+          return flag === activeFilter;
+        });
+      }
+
+      // 2. Filter by search query
+      if (searchVal) {
+        filtered = filtered.filter(item => {
+          const school = String(item['School Name'] || '').toLowerCase();
+          const coordinator = String(item['Coordinator'] || '').toLowerCase();
+          const phone = String(item['Phone'] || '').toLowerCase();
+          const id = String(item['Submission ID'] || '').toLowerCase();
+
+          return school.includes(searchVal) || coordinator.includes(searchVal) || phone.includes(searchVal) || id.includes(searchVal);
+        });
+      }
+
+      renderTable(filtered);
+    }
+
+    function openModal(item) {
+      document.getElementById('modal-school-name').textContent = item['School Name'] || 'ไม่ระบุชื่อโรงเรียน';
+      document.getElementById('m-id').textContent = item['Submission ID'] || '-';
+      document.getElementById('m-date').textContent = item['Submitted At'] || '-';
+      document.getElementById('m-coordinator').textContent = item['Coordinator'] || '-';
+      document.getElementById('m-phone').textContent = item['Phone'] || '-';
+      document.getElementById('m-floor').textContent = item['Floor / Building'] || '-';
+      document.getElementById('m-regulations').textContent = item['Entry Regulations'] || 'ไม่มี';
+
+      document.getElementById('m-width').textContent = (item['Width cm'] || '-') + ' ซม.';
+      document.getElementById('m-height').textContent = (item['Height cm'] || '-') + ' ซม.';
+      document.getElementById('m-material').textContent = item['Wall Material'] || '-';
+      document.getElementById('m-side').textContent = item['Stage Side'] || '-';
+      document.getElementById('m-offset').textContent = (item['Frame Offset cm'] || '0') + ' ซม.';
+
+      const obstacles = item['Obstacle Summary'] || 'ไม่มีสิ่งกีดขวาง (พื้นที่โล่ง)';
+      document.getElementById('m-obstacles').textContent = obstacles;
+
+      const otherDetail = item['Other Obstacle Detail'] || '';
+      if (otherDetail) {
+        document.getElementById('m-obstacle-detail-container').classList.remove('hidden');
+        document.getElementById('m-obstacle-detail').textContent = otherDetail;
+      } else {
+        document.getElementById('m-obstacle-detail-container').classList.add('hidden');
+      }
+
+      const flag = String(item['Risk Flag'] || 'GREEN').toUpperCase();
+      const badge = document.getElementById('modal-badge');
+      badge.textContent = flag;
+      if (flag === 'RED') {
+        badge.className = "px-2.5 py-0.5 rounded text-[10px] font-extrabold tracking-wider uppercase bg-rose-600 text-white";
+      } else if (flag === 'YELLOW') {
+        badge.className = "px-2.5 py-0.5 rounded text-[10px] font-extrabold tracking-wider uppercase bg-amber-500 text-white";
+      } else {
+        badge.className = "px-2.5 py-0.5 rounded text-[10px] font-extrabold tracking-wider uppercase bg-emerald-500 text-white";
+      }
+
+      const reasons = item['Risk Reasons'] || '';
+      if (reasons) {
+        document.getElementById('m-risk-reason-container').classList.remove('hidden');
+        document.getElementById('m-risk-reasons').textContent = reasons;
+      } else {
+        document.getElementById('m-risk-reason-container').classList.add('hidden');
+      }
+
+      const driveLink = item['Google Drive Folder'] || '#';
+      const driveBtn = document.getElementById('m-drive-link');
+      if (driveLink && driveLink !== '#') {
+        driveBtn.href = driveLink;
+        driveBtn.classList.remove('hidden');
+      } else {
+        driveBtn.classList.add('hidden');
+      }
+
+      document.getElementById('detail-modal').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('detail-modal').classList.add('hidden');
+    }
+  </script>
+</body>
+</html>

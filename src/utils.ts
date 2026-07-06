@@ -314,7 +314,7 @@ export function generateBlueprintSVG(
       };
 
       obstaclesSvg += renderObstacle('hasOldFrame', 'กรอบรูปเดิม', '#ffffff', '#64748b');
-      obstaclesSvg += renderObstacle('hasText', 'ตัวอักษรไม้', '#ffffff', '#4f46e5');
+      obstaclesSvg += renderObstacle('hasText', 'อักษรไม้/อะคริลิก', '#e0e7ff', '#4338ca');
       obstaclesSvg += renderObstacle('hasGateDecor', 'ซุ้มประตู', '#ffffff', '#d97706');
       obstaclesSvg += renderObstacle('hasSpeaker', 'ลำโพง', '#fffbeb', '#78350f', true);
       obstaclesSvg += renderObstacle('hasOther', 'อื่น ๆ', '#f1f5f9', '#475569');

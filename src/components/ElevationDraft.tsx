@@ -202,10 +202,10 @@ export const ElevationDraft: React.FC<ElevationDraftProps> = ({
 
           {obstacles.hasText && (
             <div 
-              className="absolute w-[80%] h-[12%] border border-indigo-400 rounded bg-indigo-50/70 flex items-center justify-center text-[10px] text-indigo-600 font-bold z-10"
+              className="absolute w-[80%] h-[12%] border border-indigo-600 rounded bg-indigo-600/10 flex items-center justify-center text-[10px] text-indigo-700 font-bold z-10"
               style={getObstacleStyle('hasText')}
             >
-              ตัวอักษรไม้
+              อักษรไม้/อะคริลิก
             </div>
           )}
 
@@ -276,30 +276,49 @@ export const ElevationDraft: React.FC<ElevationDraftProps> = ({
       </div>
 
       {/* SLIDER CONTROL */}
-      <div className="mt-8 space-y-6">
-        <div className="flex items-center gap-3">
-          <div className="w-6 h-6 bg-indigo-100 rounded-lg flex items-center justify-center text-indigo-600">
-            <RefreshCw className="w-3.5 h-3.5 rotate-90" />
+      {isInteractive ? (
+        <div className="mt-8 space-y-6">
+          <div className="flex items-center gap-3">
+            <div className="w-6 h-6 bg-indigo-100 rounded-lg flex items-center justify-center text-indigo-600">
+              <RefreshCw className="w-3.5 h-3.5 rotate-90" />
+            </div>
+            <span className="text-sm font-bold text-slate-700">เลื่อนทดสอบระดับการวางกรอบรูป (บน-ล่าง)</span>
           </div>
-          <span className="text-sm font-bold text-slate-700">เลื่อนทดสอบระดับการวางกรอบรูป (บน-ล่าง)</span>
-        </div>
 
-        <div className="relative px-2">
-          <input
-            type="range"
-            min={minOffset}
-            max={maxOffset}
-            value={clampedOffsetY}
-            onChange={(e) => onFrameOffsetChange && onFrameOffsetChange(parseInt(e.target.value))}
-            className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
-          />
-          <div className="flex justify-between mt-3 text-[10px] font-bold text-slate-400 uppercase tracking-tighter">
-            <span>ชิดเพดาน</span>
-            <span className="text-indigo-600">ระดับสายตา</span>
-            <span>ชิดพื้น</span>
+          <div className="relative px-2">
+            <input
+              type="range"
+              min={minOffset}
+              max={maxOffset}
+              value={clampedOffsetY}
+              onChange={(e) => onFrameOffsetChange && onFrameOffsetChange(parseInt(e.target.value))}
+              className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
+            />
+            <div className="flex justify-between mt-3 text-[10px] font-bold text-slate-400 uppercase tracking-tighter">
+              <span>ชิดเพดาน</span>
+              <span className="text-indigo-600">ระดับสายตา</span>
+              <span>ชิดพื้น</span>
+            </div>
           </div>
         </div>
-      </div>
+      ) : (
+        <div className="mt-8 p-4 bg-slate-50 border border-slate-100 rounded-2xl flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 bg-indigo-50 text-indigo-600 rounded-lg flex items-center justify-center font-bold text-xs">
+              H
+            </div>
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">ตำแหน่งระดับติดตั้งจากครู (Read-Only)</span>
+              <span className="text-xs font-bold text-slate-700">
+                ติดตั้งแบบ{installationPosition === 'left' ? 'เสาซ้าย' : 'เสาขวา'} • ระดับ {clampedOffsetY === 0 ? 'กึ่งกลางระดับสายตาพอดี' : clampedOffsetY > 0 ? `ขยับขึ้นบน ${clampedOffsetY} ซม.` : `ขยับลงล่าง ${Math.abs(clampedOffsetY)} ซม.`}
+              </span>
+            </div>
+          </div>
+          <span className="text-[10px] bg-slate-200/80 text-slate-600 font-bold px-2.5 py-0.5 rounded-full border border-slate-300/30">
+            ดูได้อย่างเดียว
+          </span>
+        </div>
+      )}
 
       {/* Visual Diagnostic Under Plan (Simplified) */}
       <div className="mt-8 pt-6 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-4">

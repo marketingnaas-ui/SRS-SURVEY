@@ -26,6 +26,7 @@ export interface SurveySubmission {
   customSchoolName?: string;
   coordinatorName: string;
   coordinatorPhone: string;
+  googleDriveFolder?: string; // ลิงก์โฟลเดอร์ Google Drive ของโรงเรียนนี้โดยเฉพาะ
   columnWidth: number;        // ซม.
   columnHeight: number;       // ซม.
   wallMaterial: WallMaterial;
@@ -39,13 +40,20 @@ export interface SurveySubmission {
     hasOther?: string;
   };
   otherObstacleDetail?: string; // รายละเอียดสิ่งกีดขวางอื่น ๆ
-  imageWide: string;          // Optimized base64 image data
+  imageWide: string;          // Deprecated, use imageWideList
+  imageWideList: string[];    // Optimized base64 image data list
   imageLeft: string;          // Optimized base64 image data
   imageRight: string;         // Optimized base64 image data
   imageReport: string;        // SVG Elevation Draft
+  imageInstallation?: string; // ภาพตำแหน่งติดตั้งจำลองกรอบแดง
+  framePosX?: number;         // พิกัด X ของกรอบสีแดง (%)
+  framePosY?: number;         // พิกัด Y ของกรอบสีแดง (%)
+  frameWidth?: number;        // ความกว้างของกรอบสีแดง (px)
+  frameHeight?: number;       // ความสูงของกรอบสีแดง (px)
   flag: 'green' | 'yellow' | 'red';
   flagReason: string[];
   submittedAt: string;
+  imageReportPdf?: string;    // Base64 PDF Data URL for saving to Google Drive
   installationPosition: 'left' | 'right'; // ด้านซ้ายหรือขวาของเวที
   frameOffsetY: number;                   // ระยะเลื่อนกรอบรูปขึ้น-ลง (ซม.)
   installationDate?: string;              // วันที่นัดเข้าติดตั้ง (YYYY-MM-DD)
